@@ -1,0 +1,5 @@
+out/
+*.mp4
+*.webm
+*.gif
+__pycache__/

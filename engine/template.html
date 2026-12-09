@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:__PAGEBG__;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+#host{transform-origin:0 0;flex:none}
+#ctl{position:fixed;right:14px;bottom:12px;font:13px system-ui,sans-serif;color:#556;opacity:0;transition:opacity .3s;display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.92);padding:6px 10px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+body:hover #ctl{opacity:1}
+#ctl button{background:#e4e8ee;color:#223;border:0;border-radius:5px;padding:4px 10px;cursor:pointer;font:inherit}
+#ctl input{width:260px}
+@media (prefers-reduced-motion: reduce){#ctl{opacity:1}}
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div id="host"></div>
+<div id="ctl"><button id="pp" aria-label="Play or pause">❚❚</button><input id="sc" type="range" min="0" max="1000" value="0" aria-label="Scrub"><span id="tc"></span></div>
+<script>/*__ENGINE__*/</script>
+<script id="fm-spec" type="application/json">__SPEC__</script>
+<script>
+{
+  const spec = JSON.parse(document.getElementById('fm-spec').textContent);
+  const host = document.getElementById('host');
+  const go = () => {
+    const fm = FlowMotion.create(spec, host);
+    window.FM = fm;
+    const fit = () => { const s = Math.min(innerWidth / fm.size.vw, innerHeight / fm.size.vh); host.style.transform = `scale(${s})`; host.style.width = fm.size.vw + 'px'; host.style.height = fm.size.vh + 'px'; host.style.marginRight = (fm.size.vw * s - fm.size.vw) + 'px'; host.style.marginBottom = (fm.size.vh * s - fm.size.vh) + 'px'; };
+    if (window.__RENDER) { document.body.style.display = 'block'; document.getElementById('ctl').style.display = 'none'; window.FM_READY = true; return; }
+    addEventListener('resize', fit); fit();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let playing = !reduce, t0 = performance.now(), tt = reduce ? fm.duration - 1 : 0;
+    const pp = document.getElementById('pp'), sc = document.getElementById('sc'), tc = document.getElementById('tc');
+    pp.textContent = playing ? '❚❚' : '▶';
+    const loop = now => { if (playing) tt = ((now - t0) / 1000) % fm.duration; fm.render(tt); sc.value = Math.round(tt / fm.duration * 1000); tc.textContent = tt.toFixed(1) + ' / ' + fm.duration.toFixed(1) + 's'; requestAnimationFrame(loop); };
+    pp.onclick = () => { playing = !playing; pp.textContent = playing ? '❚❚' : '▶'; t0 = performance.now() - tt * 1000; };
+    sc.oninput = () => { tt = sc.value / 1000 * fm.duration; t0 = performance.now() - tt * 1000; };
+    addEventListener('keydown', e => { if (e.code === 'Space') { pp.onclick(); e.preventDefault(); } if (e.key === 'ArrowRight') { tt = Math.min(fm.duration, tt + 1); t0 = performance.now() - tt * 1000; } if (e.key === 'ArrowLeft') { tt = Math.max(0, tt - 1); t0 = performance.now() - tt * 1000; } });
+    requestAnimationFrame(loop);
+  };
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(go);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "name": "My process",
+  "title": "一句話講完重點，[[human:人負責把關]]。",
+  "facts": "示意 run · 4 站 · 1 條退回路徑",
+  "canvas": { "width": 1920, "height": 1080 },
+  "theme": { "base": "light" },
+  "stations": [
+    { "id": "in", "name": "需求", "role": "input", "lines": ["dim:來源文件"] },
+    { "id": "draft", "name": "AI 草擬", "role": "ai", "lines": ["chip:Draft skill"] },
+    { "id": "review", "name": "人工審閱", "role": "human", "failText": "不通過", "lines": ["check:正確性", "check:完整性"] },
+    { "id": "done", "name": "發布", "role": "human", "lines": ["check:發布"] }
+  ],
+  "loops": [ { "from": "review", "to": "draft", "kind": "review", "label": "不通過 → 退回修正" } ],
+  "route": [
+    { "at": "in", "dur": 0.8, "out": "需求.docx", "chapter": "① 進件", "log": "收到需求" },
+    { "at": "draft", "dur": 2.0, "out": "v1", "chapter": "② AI 草擬", "log": "產出 v1" },
+    { "at": "review", "dur": 2.0, "result": "fail", "failCheck": 1, "out": "退回", "chapter": "③ 人工審閱", "log": "完整性不足" },
+    { "at": "draft", "dur": 1.2, "out": "v2", "log": "補齊 → v2" },
+    { "at": "review", "dur": 1.2, "out": "通過", "log": "審閱通過", "status": "✓ 通過" },
+    { "at": "done", "dur": 1.2, "out": "已發布", "chapter": "④ 發布", "log": "發布完成" }
+  ],
+  "finale": { "chapter": "✓ 完成", "log": "全流程完成 · 1 個問題在發布前被攔下" },
+  "panel": { "title": "人工把關", "color": "human", "rows": [ { "station": "review", "title": "審閱", "note": "正確性 · 完整性" }, { "station": "done", "title": "發布" } ] },
+  "counters": [ { "label": "站點完成", "type": "stationsDone" }, { "label": "問題被攔下", "type": "fails", "color": "bug" } ],
+  "timing": { "speed": 0.8 }
+}

@@ -1,0 +1,63 @@
+/* FlowMotion engine styles. Colours come from CSS variables set by the engine from the theme. */
+*{box-sizing:border-box;margin:0;padding:0}
+.fm-stage{position:relative;overflow:hidden;color:var(--ink);font-family:var(--mono);background:var(--bg) center/cover no-repeat}
+.fm-grid{position:absolute;inset:0;background-image:radial-gradient(circle at 1px 1px,rgba(255,255,255,.055) 1px,transparent 0);background-size:28px 28px}
+.fm-content{position:absolute;inset:0}
+.fm-abs{position:absolute}
+.fit{overflow:hidden;white-space:nowrap}
+/* chrome (terminal title bar) */
+.fm-chrome{position:absolute;left:0;top:0;right:0;height:40px;background:var(--bar);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--dim)}
+.fm-chrome .lights{position:absolute;left:18px;top:13px;display:flex;gap:9px}
+.fm-chrome .lights i{width:14px;height:14px;border-radius:50%;display:block}
+/* header */
+.fm-title{font-weight:800;letter-spacing:-.01em;line-height:1.12;text-wrap:balance;transform-origin:0 50%;padding:2px 12px;margin-left:-12px;border-radius:12px}
+.fm-meta{display:flex;align-items:center;gap:10px 22px;flex-wrap:wrap}
+.fm-now{height:42px;padding:0 18px;border:2px solid var(--line2);border-radius:21px;background:var(--pill);display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700;white-space:nowrap}
+.fm-now .dot{width:10px;height:10px;border-radius:50%}
+.fm-facts{font-size:20px;color:var(--dim)}
+.fm-legend{display:flex;flex-direction:column;gap:12px;font-size:18px;color:var(--dim)}
+.fm-legend .items{display:flex;gap:10px 22px;flex-wrap:wrap;align-items:center}
+.fm-legend .items span{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.fm-legend .sw{width:16px;height:16px;border-radius:4px;display:inline-block;border:1.5px solid var(--line2)}
+.fm-legend .ln{width:30px;height:0;border-top:2.5px dashed;display:inline-block}
+.fm-strip{display:flex;gap:8px;align-items:center}
+.fm-strip .c{width:40px;height:12px;border-radius:3px;border:1.5px solid var(--line2);background:var(--stripIdle)}
+.fm-strip .lab{margin-right:8px;white-space:nowrap}
+/* cards */
+.fm-card{position:absolute;border-radius:12px;background:var(--card);border:2px dashed var(--line2);overflow:hidden;box-shadow:var(--shadow)}
+.fm-card .hb{position:absolute;left:0;right:0;top:0;height:78px}
+.fm-card .hd{position:absolute;left:18px;top:12px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.fm-card .nm{font-size:26px;font-weight:800;line-height:1.15}
+.fm-card .no{font-size:18px;margin-top:4px;opacity:.7;flex:none}
+.fm-card .tag{position:absolute;left:18px;right:14px;top:46px;font-size:18px;font-weight:700}
+.fm-card .body{position:relative;margin:86px 14px 0 18px;font-size:20px;line-height:27px}
+.fm-card .body .l{display:flex;align-items:center;gap:8px}
+.fm-card .ft{position:absolute;left:0;right:0;bottom:0;height:34px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px 0 18px;font-size:18px;color:var(--dim);font-weight:700}
+.fm-card .pb{position:absolute;left:0;bottom:33px;height:4px;width:0}
+.chip{font-size:18px;padding:0 8px;border-radius:5px;border:1.5px solid var(--line2);color:var(--dim);line-height:24px;position:relative;overflow:hidden;flex:none}
+.chip .f{position:absolute;left:0;top:0;bottom:0;width:0}
+.chip .t{position:relative}
+.badge{font-size:18px;font-weight:800;color:#fff;background:var(--badge);padding:0 6px;border-radius:4px;line-height:22px;flex:none}
+/* panels */
+.fm-panel{position:absolute;border:2px dashed var(--line2);border-radius:12px;background:var(--panel);box-shadow:var(--shadow)}
+.fm-panel .ph{font-size:22px;font-weight:800;margin:16px 20px 0}
+.fm-panel .ps{font-size:18px;color:var(--dim);margin:6px 20px 0}
+.fm-panel .rows{margin:12px 12px 0}
+.fm-row{height:70px;margin-bottom:6px;border-radius:8px;padding:8px 12px}
+.fm-row .a{font-size:22px;font-weight:700;display:flex;gap:10px;align-items:center}
+.fm-row .b{font-size:18px;color:var(--dim);margin-top:4px;padding-left:28px;line-height:24px}
+.fm-kv{display:flex;justify-content:space-between;gap:12px;font-size:20px;margin:0 20px;height:34px;align-items:center}
+.fm-kv b{font-weight:800}
+/* log */
+.fm-log{border-top:1.5px dashed var(--line2);overflow:hidden}
+.fm-log .h{font-size:18px;color:var(--faint);margin-top:6px;letter-spacing:.12em}
+.fm-log .box{position:absolute;left:0;right:0;top:34px;bottom:0;overflow:hidden}
+.fm-lg{position:absolute;left:0;right:0;height:28px;font-size:20px;display:flex;gap:18px;white-space:nowrap}
+.fm-lg .tt{color:var(--faint);width:86px;flex:none}
+.fm-lg .who{width:190px;font-weight:700;flex:none;overflow:hidden;text-overflow:ellipsis}
+.fm-lg .msg{flex:1;overflow:hidden;text-overflow:ellipsis}
+.fm-lg .st{font-weight:800;flex:none}
+/* wires, labels, tokens */
+.fm-svg{position:absolute;left:0;top:0;overflow:visible}
+.fm-lbl{position:absolute;font-size:18px;line-height:24px;padding:0 8px;border-radius:6px;background:var(--labelBg);white-space:nowrap;transform:translate(-50%,-50%)}
+.fm-tok{position:absolute;padding:2px 10px;border-radius:14px;font-size:18px;font-weight:800;white-space:nowrap;color:var(--tokInk);transform:translate(-50%,-50%);pointer-events:none}
