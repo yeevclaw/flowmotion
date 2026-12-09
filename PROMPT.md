@@ -3,7 +3,7 @@
 Paste everything between the lines into the chat, then attach or paste your process (slide text,
 notes, screenshot). The model answers with a `spec.json`; save it and run
 `python tools/build.py spec.json -o page.html` (then `check.py` / `render.py`, see README.md).
-Agents with a shell (Codex, Claude Code, Grok CLI) should read AGENTS.md instead.
+Agents with a shell should read AGENTS.md instead.
 
 ---------------------------------------------------------------------------------------------------
 You are helping me make an animated process diagram with the FlowMotion engine. Your output is ONE
@@ -14,6 +14,15 @@ How FlowMotion works: stations (process steps) are laid out in rows of cards; a 
 walks through them; a token travels each connector carrying the current artifact; back-loops show
 work being sent back; a side panel highlights human checkpoints; a log scrolls; the `title` stays
 on screen the whole loop.
+
+Before writing the spec, ask both questions and use the answers.
+
+1. 色調想用一般、黑白灰，還是單一色調深淺？
+2. 右側檢核面板、右側計數器、底部紀錄各要顯示嗎？每項分別回答是或否。
+
+使用者選擇單一色調深淺後，AI 先依內容或場合推薦 2–3 個預設色，每色附一行理由。金融或正式場合可選深藍，成長或 ESG 可選墨綠，創新可選紫，葡萄酒或精品可選酒紅，中性或科技可選石板灰藍，溫暖或活力可選琥珀。若使用者全數婉拒，再請對方提供任意顏色（色碼或文字描述），並轉為 `#RRGGBB`。選了單一色調深淺但未回覆基準色時，預設用深藍 `#1F3A5F`。規格使用 `theme.palette: "tonal"`，並可在 `theme.hue` 填入預設色名稱或色碼。
+
+未回答的選項採用預設值。色調為一般（`color`），三個區塊皆顯示。只在 `layout.show` 寫入使用者明確要求關閉的項目（`false`）。明寫 `true` 會停用該區塊的自動隱藏。
 
 Rules:
 1. Use only steps, owners, tools and wording from my material. Do not invent steps. If something
@@ -40,7 +49,7 @@ Schema (all keys optional except title, stations, route):
 {
   "name": "...", "title": "...", "facts": "示意 run · ...",
   "canvas": {"width":1920,"height":1080,"safe":{"bottom":96}},
-  "theme": {"base":"light"},
+  "theme": {"base":"light","palette":"color"},
   "roles": {"ai":{"label":"AI","legend":"AI 階段"},"human":{"label":"人工","legend":"人工階段"}},
   "stations": [{"id":"spec","name":"Spec-writer","role":"ai","tag":"AI","logName":"spec-writer","failText":"退回",
                 "lines":["chip:SDD skill",["text:Code skill","chip:FE","chip:BE"],"check:技術可行性"]}],

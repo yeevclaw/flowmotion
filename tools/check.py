@@ -7,7 +7,9 @@ Exit code 0 = no issues, 1 = issues found (so an agent loop can stop on green).
 The contact sheet shows 6 moments (start, failures, end) so a model that can read images
 can eyeball the result; a text-only model can rely on the issue list.
 """
-import argparse, io, json, sys
+import argparse, io, json, re, sys
+from pathlib import Path
+from build import validate
 from _browser import open_page
 
 
@@ -17,6 +19,25 @@ def main():
     ap.add_argument("--sheet", help="write a 3x2 contact sheet PNG")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
+    html = Path(a.page).read_text(encoding="utf-8")
+    embedded = re.search(r'<script\b[^>]*\bid=["\']fm-spec["\'][^>]*>(.*?)</script\s*>', html, re.S | re.I)
+    try:
+        if not embedded:
+            raise ValueError("missing embedded fm-spec JSON")
+        spec = json.loads(embedded[1])
+        if not isinstance(spec, dict):
+            raise ValueError("embedded spec must be an object")
+        errors = validate(spec)
+    except ValueError as exc:
+        errors = [str(exc)]
+    if errors:
+        if a.json:
+            print(json.dumps({"issues": [{"kind": "spec", "msg": message} for message in errors]}, ensure_ascii=False, indent=2))
+        else:
+            for message in errors:
+                print(f"[spec] {message}")
+        sys.exit(1)
+
     with open_page(a.page) as (page, size, errors):
         rep = page.evaluate("FM.qa()")
         for e in errors:

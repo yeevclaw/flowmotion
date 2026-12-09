@@ -1,5 +1,5 @@
 /*!
- * FlowMotion engine v1.0 — data-driven animated process diagrams.
+ * FlowMotion engine v1.1.0 — data-driven animated process diagrams.
  * One spec (JSON) in → one deterministic render(t) out. No dependencies.
  *   const fm = FlowMotion.create(spec, hostElement);
  *   fm.render(seconds); fm.duration; fm.size; fm.qa();
@@ -53,6 +53,88 @@ const ROLES = {
   }
 };
 
+// Keep this table in JSON syntax so the Python tools can read the same presets.
+const HUE_PRESETS = {
+  "navy": {"label": "深藍", "hex": "#1F3A5F"},
+  "green": {"label": "墨綠", "hex": "#2E6B4F"},
+  "wine": {"label": "酒紅", "hex": "#8B1E3F"},
+  "slate": {"label": "石板灰藍", "hex": "#4A5A6A"},
+  "amber": {"label": "琥珀", "hex": "#A0612A"},
+  "purple": {"label": "紫", "hex": "#5B4B9A"}
+};
+
+function resolveHue(value) {
+  if (typeof value === 'string') {
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})(?![\s\S])/i.test(value)) return value;
+    const preset = Object.entries(HUE_PRESETS).find(([name, { label }]) =>
+      name === value.toLowerCase() || label === value);
+    if (preset) return preset[1].hex;
+  }
+  const presets = Object.entries(HUE_PRESETS).map(([name, { label }]) => `${name}（${label}）`);
+  throw new Error(`theme.hue must be a hex colour (#RGB or #RRGGBB) or a preset: ${presets.join(', ')}`);
+}
+
+function luminance(hex) {
+  const rgb = hex.slice(1).match(/../g).map(channel => {
+    const value = parseInt(channel, 16) / 255;
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+}
+
+function paletteFor(theme, dark) {
+  if (theme.palette !== 'mono' && theme.palette !== 'tonal') return null;
+
+  // Derive the hue and saturation from the supplied swatch in HSL.
+  const raw = theme.palette === 'mono' ? '000000'
+    : ('hue' in theme ? resolveHue(theme.hue) : HUE_PRESETS.navy.hex).slice(1);
+  const hex = raw.length === 3 ? raw.replace(/./g, '$&$&') : raw;
+  const [r, g, b] = hex.match(/../g).map(x => parseInt(x, 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const delta = max - min;
+  const hue = !delta ? 0 : max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  const saturation = theme.palette === 'mono' || !delta ? 0 : Math.min(.64, delta / (1 - Math.abs(max + min - 1)));
+  function shade(lightness, tint = 1) {
+    const chroma = saturation * tint * Math.min(lightness, 1 - lightness);
+    return '#' + [0, 8, 4].map(offset => {
+      const k = (offset + 2 * hue + 12) % 12;
+      const channel = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(channel * 255).toString(16).padStart(2, '0');
+    }).join('');
+  }
+  const tone = (light, night, tint) => shade(dark ? night : light, tint);
+  const tokens = {
+    bg: tone(.94, .075, .45), card: tone(.985, .095, .4), panel: tone(.97, .12, .45),
+    pill: tone(.985, .135, .45), labelBg: tone(.96, .11, .45), stripIdle: tone(.88, .18),
+    bar: tone(.9, .15, .45), line: tone(.85, .23), line2: tone(.65, .38), wire: tone(.48, .52),
+    ink: tone(.10, .97, .4), dim: tone(.20, .87, .5), faint: tone(.25, .82, .5),
+    run: tone(.20, .84), todo: tone(.22, .83), ok: tone(.32, .72), bad: tone(.06, .99),
+    badge: shade(.22), tokInk: dark ? '#000000' : '#FFFFFF',
+    shadow: dark ? 'none' : `0 6px 18px ${rgba(shade(.12), .10)}`,
+    titleGlow: rgba(tone(.99, .27), .45)
+  };
+  // Space accents by contrast ratio and keep the weakest accent readable on both surfaces.
+  const surface = .05 + (dark
+    ? Math.max(luminance(tokens.card), luminance(tokens.panel))
+    : Math.min(luminance(tokens.card), luminance(tokens.panel)));
+  const strongest = .05 + luminance(shade(dark ? .99 : .08));
+  const weakest = dark ? surface * 4.5 : surface / 4.5;
+  function role(index, count) {
+    const step = index / Math.max(1, count - 1);
+    const target = strongest * (weakest / strongest) ** step;
+    let low = 0, high = 1;
+    for (let i = 0; i < 12; i++) {
+      const middle = (low + high) / 2;
+      if (.05 + luminance(shade(middle)) < target) low = middle;
+      else high = middle;
+    }
+    const color = shade(dark ? high : low);
+    const head = tone(.95 - step * .13, .14 + step * .11, .55);
+    return { color, head, headInk: tokens.ink, tagInk: tokens.ink, fill: color };
+  }
+  return { tokens, role, chrome: [tone(.26, .79), tone(.21, .84), tone(.18, .89)] };
+}
+
 /* ------------------------------------------------------------ geometry */
 function poly(pts) { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, L: cum[cum.length - 1] }; }
 function at(pl, u) {
@@ -70,21 +152,32 @@ function rounded(pts, r = 12) {
 }
 
 /* ================================================================ create */
-function build(spec, host) {
+function build(spec, host, visibility, expand = false, extraHeight = 0) {
   const warnings = [];
   const themeName = (spec.theme && spec.theme.base) || 'light';
-  const TH = Object.assign({}, THEMES[themeName] || THEMES.light, spec.theme || {});
+  const paletteName = spec.theme?.palette || 'color';
+  const mono = paletteName === 'mono';
+  const palette = paletteFor(spec.theme || {}, themeName === 'dark');
+  const TH = Object.assign({}, THEMES[themeName] || THEMES.light, palette?.tokens, spec.theme);
+  const roleKeys = [...new Set([...Object.keys(ROLES.light), ...Object.keys(spec.roles || {})])];
   const RL = {};
   const baseRoles = ROLES[themeName] || ROLES.light;
-  Object.keys(baseRoles).forEach(k => RL[k] = Object.assign({}, baseRoles[k]));
-  Object.entries(spec.roles || {}).forEach(([k, v]) => RL[k] = Object.assign({}, RL[k] || baseRoles.human, v));
+  roleKeys.forEach((key, index) => {
+    const override = spec.roles?.[key];
+    RL[key] = Object.assign({}, baseRoles[key] || baseRoles.human, palette?.role(index, roleKeys.length), override);
+    if (palette && override?.color != null && override.fill == null) RL[key].fill = override.color;
+  });
+  const roleStroke = key => {
+    const index = Math.max(0, roleKeys.indexOf(key));
+    return { width: 2 + Math.floor((index % 4) / 2), style: index % 2 ? 'dashed' : 'solid' };
+  };
   const roleOf = k => RL[k] || RL.human;
   const kinds = Object.assign({
     review: { color: roleOf('human').color, label: 'Review 不通過' },
     bug: { color: TH.bad, label: '有 bug 退回' }
   }, spec.loopKinds || {});
   const colorKey = k => (RL[k] && RL[k].color) || (kinds[k] && kinds[k].color) || TH[k] || k;
-  const markup = s => esc(s).replace(/\[\[([\w-]+):(.+?)\]\]/g, (m, k, t) => `<span style="color:${colorKey(k)}">${t}</span>`);
+  const markup = (s, emphasizeBug = false) => esc(s).replace(/\[\[([\w-]+):(.+?)\]\]/g, (m, k, t) => `<span style="color:${colorKey(k)}${palette && emphasizeBug && k === 'bug' ? ';text-decoration:underline' : ''}">${t}</span>`);
 
   /* canvas: virtual units — the shorter side is always 1080 */
   const cw = (spec.canvas && spec.canvas.width) || 1920, ch = (spec.canvas && spec.canvas.height) || 1080;
@@ -96,11 +189,15 @@ function build(spec, host) {
 
   /* stage */
   const stage = el('div', 'fm-stage', null, host);
+  if (mono) stage.style.filter = 'grayscale(1)';
   stage.style.width = VW + 'px'; stage.style.height = VH + 'px';
   const vars = { bg: TH.bg, card: TH.card, ink: TH.ink, dim: TH.dim, faint: TH.faint, line: TH.line, line2: TH.line2, panel: TH.panel, pill: TH.pill, labelBg: TH.labelBg, stripIdle: TH.stripIdle, shadow: TH.shadow, bar: TH.bar, badge: TH.badge, tokInk: TH.tokInk,
     mono: TH.font || '"JetBrains Mono","SF Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono","Noto Sans Mono CJK TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans CJK HK",monospace' };
   Object.entries(vars).forEach(([k, v]) => stage.style.setProperty('--' + k, v));
-  if (TH.bgImage) stage.style.backgroundImage = `url(${TH.bgImage})`;
+  if (TH.bgImage) {
+    stage.style.backgroundImage = `url(${TH.bgImage})`;
+    if (paletteName === 'tonal') stage.style.backgroundBlendMode = 'luminosity';
+  }
   if (TH.grid) el('div', 'fm-grid', null, stage);
   const content = el('div', 'fm-content', null, stage);
   const body = el('div', 'fm-content', null, content);
@@ -109,7 +206,8 @@ function build(spec, host) {
 
   let chromeText = null, top0 = safe.top;
   if (spec.chrome) {
-    const c = el('div', 'fm-chrome', '<div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div><span></span>', stage);
+    const lights = (palette?.chrome || ['#FF5F57', '#FEBC2E', '#28C840']).map(color => `<i style="background:${color}"></i>`).join('');
+    const c = el('div', 'fm-chrome', `<div class="lights">${lights}</div><span></span>`, stage);
     stage.insertBefore(c, content); chromeText = c.querySelector('span'); top0 += 40;
   }
 
@@ -121,14 +219,15 @@ function build(spec, host) {
 
   /* header */
   const chunks = String(spec.title || '').split(/(?<=[，、。；：！？!?]|,(?![^\[]*\]\]))/);
-  const title = el('div', 'fm-abs fm-title', chunks.map(c => `<span style="display:inline-block">${markup(c)}</span>`).join(''), content);
+  const title = el('div', 'fm-abs fm-title', chunks.map(c => `<span style="display:inline-block">${markup(c, true)}</span>`).join(''), content);
   title.style.fontSize = L.titleSize + 'px';
   const legend = el('div', 'fm-abs fm-legend', null, content);
   const legItems = el('div', 'items', null, legend);
   const usedRoles = [...new Set(stations.map(s => s.role || 'human'))];
-  usedRoles.forEach(k => { const r = roleOf(k); legItems.insertAdjacentHTML('beforeend', `<span><i class="sw" style="background:${r.head === 'transparent' || r.head === '#FFFFFF' ? 'transparent' : r.head};border-color:${r.head === '#FFFFFF' ? TH.line2 : r.color}"></i>${esc(r.legend || (r.label + ' 階段'))}</span>`); });
+  usedRoles.forEach(k => { const r = roleOf(k); legItems.insertAdjacentHTML('beforeend', `<span><i class="sw" style="background:${r.head === 'transparent' || r.head === '#FFFFFF' ? 'transparent' : r.head};border-color:${r.head === '#FFFFFF' ? TH.line2 : r.color}${palette ? `;border-width:${roleStroke(k).width}px;border-style:${roleStroke(k).style}` : ''}"></i>${esc(r.legend || (r.label + ' 階段'))}</span>`); });
+  const dottedLoop = kind => Boolean(palette && kind === 'bug');
   const usedKinds = [...new Set((spec.loops || []).map(l => l.kind || 'review'))];
-  usedKinds.forEach(k => legItems.insertAdjacentHTML('beforeend', `<span><i class="ln" style="border-color:${kinds[k].color}"></i>${esc(kinds[k].label)}</span>`));
+  usedKinds.forEach(k => legItems.insertAdjacentHTML('beforeend', `<span><i class="ln" style="border-color:${kinds[k].color}${dottedLoop(k) ? ';border-top-style:dotted' : ''}"></i>${esc(kinds[k].label)}</span>`));
   const strip = el('div', 'fm-strip', `<span class="lab">${esc(spec.progressLabel || '進度')}</span>`, legend);
   const stripCells = stations.map(() => el('i', 'c', null, strip));
   const meta = el('div', 'fm-abs fm-meta', null, content);
@@ -156,20 +255,24 @@ function build(spec, host) {
   legend.style.visibility = '';
 
   /* flow area */
-  const panelsOn = L.panels !== false && (spec.panel || spec.counters);
-  const sideBySide = landscape && panelsOn;
+  const panelOn = visibility.panel && spec.panel;
+  const countersOn = visibility.counters && spec.counters;
+  const sideBySide = landscape && (panelOn || countersOn);
   const PW = L.panelWidth || clamp(VW * 0.2, 340, 460);
   const flowL = innerL, flowR = sideBySide ? innerR - PW - 48 : innerR, FW = flowR - flowL;
   const n = stations.length;
   let perRow = L.perRow;
   if (!perRow) {
-    perRow = Math.max(1, Math.min(n, Math.floor((FW + L.gap) / (L.minCardWidth + L.gap))));
+    // Allocate the reclaimed column width to the cards before adding columns.
+    const rowWidth = landscape && visibility.reclaim && !sideBySide && (spec.panel || spec.counters)
+      ? Math.max(L.minCardWidth, FW - PW - 48) : FW;
+    perRow = Math.max(1, Math.min(n, Math.floor((rowWidth + L.gap) / (L.minCardWidth + L.gap))));
     const rows = Math.ceil(n / perRow); perRow = Math.ceil(n / rows);
   }
   const rowsIdx = []; stations.forEach((s, i) => { const r = Math.floor(i / perRow); (rowsIdx[r] = rowsIdx[r] || []).push(i); s.row = r; s.col = i % perRow; });
   const nRows = rowsIdx.length;
   const gap = perRow > 1 ? Math.min(L.gap, (FW - L.minCardWidth * perRow) / (perRow - 1)) : 0;
-  const CW = perRow > 1 ? (FW - gap * (perRow - 1)) / perRow : Math.min(FW, 520);
+  const CW = perRow > 1 ? (FW - gap * (perRow - 1)) / perRow : Math.min(FW, landscape && visibility.reclaim && !sideBySide && (spec.panel || spec.counters) ? 640 : 520);
   const compact = CW < 340, tiny = CW < 300;
   if (CW < 220) warnings.push(`cards are only ${Math.round(CW)}px wide — use fewer stations per row, a wider canvas or layout.perRow`);
 
@@ -206,7 +309,7 @@ function build(spec, host) {
   });
   let CH = 0;
   stations.forEach(s => { s.el.style.height = 'auto'; const bh = s.el.querySelector('.body').offsetHeight; CH = Math.max(CH, 86 + bh + 16 + 34); });
-  CH = Math.max(CH, 186);
+  CH = Math.max(CH, 186) + extraHeight;
 
   /* loops → lanes */
   const lastRow = nRows - 1;
@@ -270,8 +373,10 @@ function build(spec, host) {
   sv += '</defs>';
   Object.keys(P).forEach((k, i) => {
     PL[k] = poly(P[k]); const loop = k[0] === 'L', base = loop ? wireColor(k) : TH.wire;
-    sv += `<path id="fmw${i}" d="${rounded(P[k])}" fill="none" stroke="${base}" stroke-opacity="${loop ? .6 : 1}" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#${markerCols[base]})"/>`;
-    sv += `<path id="fmh${i}" d="${rounded(P[k])}" fill="none" stroke="${wireColor(k)}" stroke-width="3.5" stroke-linecap="round" opacity="0"/>`;
+    const stroke = palette && !loop ? roleStroke(ECOL[k]) : null;
+    const dotted = loop && dottedLoop(ECOL[k]);
+    sv += `<path id="fmw${i}" d="${rounded(P[k])}" fill="none" stroke="${base}" stroke-opacity="${loop ? .6 : 1}" stroke-width="${stroke?.width ?? 2.5}" stroke-dasharray="${stroke?.style === 'solid' ? 'none' : dotted ? '2 5' : '7 6'}" marker-end="url(#${markerCols[base]})"/>`;
+    sv += `<path id="fmh${i}" d="${rounded(P[k])}" fill="none" stroke="${wireColor(k)}" stroke-width="${dotted ? 4.5 : 3.5}" stroke-linecap="round" opacity="0"/>`;
     PL[k].i = i;
   });
   svg.innerHTML = sv;
@@ -293,7 +398,7 @@ function build(spec, host) {
     return p;
   }
   let gate = null, sum = null, counterEls = [];
-  if (panelsOn && spec.panel) {
+  if (panelOn) {
     gate = buildPanel(spec.panel); const rows = el('div', 'rows', null, gate);
     gateRows = (spec.panel.rows || []).map(r => {
       const s = byId[r.station]; if (!s) warnings.push(`panel row: unknown station ${r.station}`);
@@ -303,20 +408,28 @@ function build(spec, host) {
     if (spec.panel.footer) el('div', 'fm-kv', `<span style="color:var(--dim)">${markup(spec.panel.footer[0])}</span><span style="color:var(--dim)">${markup(spec.panel.footer[1] || '')}</span>`, gate).style.marginTop = '4px';
     panels.push(gate);
   }
-  if (panelsOn && spec.counters) {
+  if (countersOn) {
     sum = buildPanel({ title: spec.countersTitle || '本次 run · 示意' }); sum.style.paddingTop = '8px';
     counterEls = spec.counters.map(c => { const e = el('div', 'fm-kv', `<span style="color:var(--dim)">${markup(c.label)}</span><b style="color:${c.color ? colorKey(c.color) : TH.ink}">0</b>`, sum); return { c, b: e.querySelector('b') }; });
     panels.push(sum);
   }
-  const logEl = L.log ? el('div', 'fm-abs fm-log', `<div class="h">─ ${esc(spec.logTitle || 'SESSION LOG')} ──────────────</div><div class="box"></div>`, body) : null;
+  const logEl = visibility.log ? el('div', 'fm-abs fm-log', `<div class="h">─ ${esc(spec.logTitle || 'SESSION LOG')} ──────────────</div><div class="box"></div>`, body) : null;
   const bottomLimit = VH - safe.bottom - M * 0.5;
   let logRows = 0;
   if (sideBySide) {
     const px = innerR - PW;
-    if (gate) { gate.style.left = px + 'px'; gate.style.top = rowTop[0] + 'px'; gate.style.width = PW + 'px'; const nat = gate.scrollHeight; gate.style.height = Math.max(nat + 12, rowTop[lastRow] + CH - rowTop[0]) + 'px'; }
+    if (gate) {
+      gate.style.left = px + 'px'; gate.style.top = rowTop[0] + 'px'; gate.style.width = PW + 'px';
+      const naturalHeight = gate.scrollHeight + 12;
+      gate.style.height = (expand && sum ? naturalHeight : Math.max(naturalHeight, rowTop[lastRow] + CH - rowTop[0])) + 'px';
+    }
     const gb = gate ? gate.offsetTop + gate.offsetHeight : rowTop[0] - 20;
     const logTop = Math.max(flowBottom + 18, 0);
-    if (sum) { sum.style.left = px + 'px'; sum.style.width = PW + 'px'; const t = Math.max(gb + 20, logTop); sum.style.top = t + 'px'; sum.style.height = (sum.scrollHeight + 10) + 'px'; }
+    if (sum) {
+      sum.style.left = px + 'px'; sum.style.width = PW + 'px';
+      sum.style.top = (expand || (!gate && spec.panel) ? gb + 20 : Math.max(gb + 20, logTop)) + 'px';
+      sum.style.height = (sum.scrollHeight + 10) + 'px';
+    }
     if (logEl) { logEl.style.left = flowL + 'px'; logEl.style.top = logTop + 'px'; logEl.style.width = FW + 'px'; const h = bottomLimit - logTop; logRows = Math.floor((h - 34) / 28); logEl.style.height = (34 + Math.max(0, logRows) * 28) + 'px'; }
   } else {
     let py = flowBottom + 18;
@@ -331,17 +444,30 @@ function build(spec, host) {
     panels.forEach(p => p.style.height = (pw2 < innerR - innerL ? Math.max(...panels.map(q => q.scrollHeight + 12)) : p.scrollHeight + 12) + 'px');
     if (logEl) { logEl.style.left = innerL + 'px'; logEl.style.top = py + 'px'; logEl.style.width = (innerR - innerL) + 'px'; const h = bottomLimit - py; logRows = Math.floor((h - 34) / 28); logEl.style.height = (34 + Math.max(0, logRows) * 28) + 'px'; }
   }
+  const logNeedsSpace = Boolean(logEl && logRows < 3 && spec.layout?.show?.log === true);
+  if (logNeedsSpace) {
+    logRows = 3;
+    logEl.style.height = (34 + logRows * 28) + 'px';
+  }
   const LOGN = (spec.route || []).filter(v => v.log).length + (spec.route || []).reduce((n, v) => n + ((v.logs || []).length), 0) + (spec.finale && spec.finale.log ? 1 : 0);
   if (logEl && logRows > Math.max(LOGN, 3)) { logRows = Math.max(LOGN, 3); logEl.style.height = (34 + logRows * 28) + 'px'; }
-  if (logEl && logRows < 3) { logEl.style.display = 'none'; logRows = 0; if (L.log === true && !spec.layout?.log) {} }
+  if (logEl && logRows < 3) { logEl.style.display = 'none'; logRows = 0; }
   const contentBottom = Math.max(flowBottom, ...panels.map(p => p.offsetTop + p.offsetHeight));
   const usedBottom = Math.max(contentBottom, logEl && logEl.style.display !== 'none' ? logEl.offsetTop + logEl.offsetHeight : 0);
-  const bodyTop = Math.min(...stations.map(s => s.y)) - padLane(lanes.above[0]);
   const free = (VH - safe.bottom - M * 0.5) - usedBottom;
-  if (free > 40 && L.center !== false) body.style.transform = `translateY(${Math.round(free * 0.4)}px)`;
+  if (L.center !== false && (expand ? free > 0 : free > 40)) {
+    body.style.transform = `translateY(${Math.round(free * (expand ? .5 : .4))}px)`;
+  }
+  const growBy = expand ? Math.max(0, Math.min(96, Math.floor(free / nRows * .6))) : 0;
+  const fitBottom = logNeedsSpace ? usedBottom + M * .5 : contentBottom;
   let fitScale = 1;
-  if (L.fitScale && contentBottom > VH - safe.bottom) { fitScale = Math.max(0.6, (VH - safe.bottom - 8) / contentBottom); content.style.transformOrigin = `${VW / 2}px 0`; content.style.transform = `scale(${fitScale})`; }
-  if (contentBottom * fitScale > VH - safe.bottom + 1) warnings.push(`content is ${Math.round(contentBottom - (VH - safe.bottom))}px taller than the canvas — fewer lines per card, layout.perRow, or a taller canvas`);
+  if (L.fitScale && fitBottom > VH - safe.bottom) {
+    fitScale = Math.max(0.6, (VH - safe.bottom - 8) / fitBottom);
+    content.style.transformOrigin = `${VW / 2}px 0`;
+    content.style.transform = `scale(${fitScale})`;
+  }
+  const overflow = fitBottom * fitScale > VH - safe.bottom + 1;
+  if (overflow) warnings.push(`content is ${Math.round(fitBottom - (VH - safe.bottom))}px taller than the canvas — fewer lines per card, layout.perRow, or a taller canvas`);
 
   /* ------------------------------------------------------------- route */
   const RT = [], LOG = [], CHP = [];
@@ -387,7 +513,7 @@ function build(spec, host) {
   function fillChip(c, p, col) {
     const f = c.querySelector('.f'), t = c.querySelector('.t');
     f.style.width = (p * 100) + '%'; f.style.background = rgba(col, themeName === 'dark' ? .30 : .18);
-    c.style.borderColor = p > 0 ? col : TH.line2; t.style.color = p > 0 ? (themeName === 'dark' ? TH.ink : col) : TH.dim; t.style.fontWeight = p > 0 ? 700 : 400;
+    c.style.borderColor = p > 0 ? col : TH.line2; t.style.color = p > 0 ? (themeName === 'dark' || palette ? TH.ink : col) : TH.dim; t.style.fontWeight = p > 0 ? 700 : 400;
   }
 
   /* ------------------------------------------------------------ render */
@@ -412,8 +538,13 @@ function build(spec, host) {
       else if (done[i]) { bc = rgba(oc, .6); dash = 'solid'; }
       if (!isAct && z.st === 'idle' && !ended) op = TH.idleOpacity;
       if (ended) { const k = clamp((t - TEND - 0.12 * i) / 0.4); bc = oc; dash = 'solid'; sh = `0 0 0 ${3 * k}px ${rgba(oc, .14 * k)}${TH.shadow === 'none' ? '' : ', ' + TH.shadow}`; }
+      if (palette) {
+        const stroke = roleStroke(s.role || 'human');
+        e.style.borderWidth = (stroke.width + (isAct ? 1 : 0)) + 'px';
+        if (z.st !== 'fail') dash = stroke.style;
+      }
       e.style.borderColor = bc; e.style.borderStyle = dash; e.style.opacity = op; e.style.boxShadow = sh;
-      if (themeName === 'dark') e.style.background = isAct ? rgba(oc, .08) : TH.card;
+      if (themeName === 'dark' && !palette) e.style.background = isAct ? rgba(oc, .08) : TH.card;
       s.pb.style.width = (z.st === 'idle' ? 0 : z.st === 'run' ? z.p * 100 : 100) + '%';
       s.pb.style.background = z.st === 'fail' ? TH.bad : r.fill; s.pb.style.opacity = z.st === 'run' ? 1 : .5;
       const pad = compact ? '' : ' ';
@@ -512,26 +643,63 @@ function build(spec, host) {
   }
 
   render(0);
-  return { render, duration: DUR, size: { width: cw, height: ch, vw: VW, vh: VH, scale }, qa, stage, warnings, overflow: contentBottom * fitScale > VH - safe.bottom + 1, fitScale, layout: L };
+  return { render, growBy, duration: DUR, size: { width: cw, height: ch, vw: VW, vh: VH, scale }, qa, stage, warnings, overflow, fitScale, layout: L };
 }
 
 /* Try the spec's layout first; if it does not fit, progressively drop the log, the panels, narrow the cards, then scale. */
 function create(spec, host) {
   const user = spec.layout || {};
+  const show = user.show || {};
+  const legacy = !Object.keys(show).length;
+  const requested = {
+    panel: show.panel ?? ('panels' in user ? user.panels !== false : undefined),
+    counters: show.counters ?? ('panels' in user ? user.panels !== false : undefined),
+    log: show.log ?? (user.log === undefined ? undefined : Boolean(user.log))
+  };
+  const defaults = Object.fromEntries(Object.entries(requested).map(([key, value]) => [key, value ?? true]));
   const tries = [{}];
-  if (user.autoFit !== false) tries.push({ log: false }, { log: false, panels: false }, { log: false, panels: false, minCardWidth: 220 }, { log: false, panels: false, minCardWidth: 220, fitScale: true });
+  if (user.autoFit !== false) {
+    const hidden = legacy
+      ? Object.fromEntries(['log', 'panels'].filter(key => !(key in user)).map(key => [key, false]))
+      : Object.fromEntries(Object.keys(requested).filter(key => requested[key] == null).map(key => [key, false]));
+    const withoutLog = 'log' in hidden ? { log: false } : {};
+    const narrower = 'minCardWidth' in user ? {} : { minCardWidth: 220 };
+    const scale = 'fitScale' in user ? {} : { fitScale: true };
+    tries.push(withoutLog, hidden, { ...hidden, ...narrower }, { ...hidden, ...narrower, ...scale });
+  }
+  const expand = show.log === false;
+  const reclaim = !defaults.panel && !defaults.counters && (show.panel === false || show.counters === false);
   let res = null;
-  for (let i = 0; i < tries.length; i++) {
-    const over = {}; Object.entries(tries[i]).forEach(([k, v]) => { if (!(k in user)) over[k] = v; });
-    const s2 = Object.assign({}, spec, { layout: Object.assign({}, user, over) });
+  for (const attempt of tries) {
+    const visibility = {
+      panel: attempt.panels ?? attempt.panel ?? defaults.panel,
+      counters: attempt.panels ?? attempt.counters ?? defaults.counters,
+      log: attempt.log ?? defaults.log,
+      reclaim
+    };
     if (res) res.stage.remove();
-    res = build(s2, host);
-    res.autoFit = Object.keys(over).length ? over : null;
-    if (!res.overflow) break;
+    const layout = legacy ? { ...user, ...attempt } : { ...user };
+    if ('minCardWidth' in attempt) layout.minCardWidth = attempt.minCardWidth;
+    if ('fitScale' in attempt) layout.fitScale = attempt.fitScale;
+    const fitted = { ...spec, layout };
+    res = build(fitted, host, visibility, expand);
+    if (!res.overflow) {
+      if (res.growBy > 0) {
+        const grown = build(fitted, host, visibility, expand, res.growBy);
+        if (grown.overflow) grown.stage.remove();
+        else {
+          res.stage.remove();
+          res = grown;
+        }
+      }
+      res.autoFit = Object.keys(attempt).length ? attempt : null;
+      break;
+    }
+    res.autoFit = Object.keys(attempt).length ? attempt : null;
   }
   if (res.autoFit) res.warnings.unshift('note: auto-fit applied ' + JSON.stringify(res.autoFit));
   return res;
 }
 
-global.FlowMotion = { create, THEMES, ROLES, version: '1.0.0' };
+global.FlowMotion = { create, THEMES, ROLES, version: '1.1.0' };
 })(typeof window !== 'undefined' ? window : this);

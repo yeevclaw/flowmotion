@@ -18,4 +18,4 @@ where it is enforced now. Never delete; mark superseded lines with ~~strike~~ an
 | 9 | 「怎麼設定循環播放」 | Pre-set autoplay + loop in the pptx and always tell the user where the switch is (Playback → Loop until Stopped, Start: Automatically) | embed_pptx.py, AGENTS.md step 8 |
 | 10 | (QA) footer text "→ CR-report.md" cut off on narrow cards | Compact status text on cards < 340 px; check.py flags any cut-off | engine `compact`, check.py |
 | 11 | (QA) portrait title split mid-phrase (人負責 / 把關) | Titles wrap only at punctuation | engine title chunking |
-| 12 | (QA) square canvas overflowed | Auto-fit: drop log → panels → narrower cards → scale | engine `create()` |
+| 12 | (QA) square canvas overflowed | Auto-fit: hide unspecified `show.log` → unspecified `show.panel` / `show.counters` → narrower cards → scale. Legacy visibility settings remain in effect. | engine `create()` |

@@ -5,8 +5,19 @@
 輸出成網頁、MP4、GIF，或直接塞進 PowerPoint 成為自動循環播放的投影片。
 
 任何 LLM 都能用：
-- **Codex / Claude Code / Grok CLI / Gemini CLI 等會跑指令的 agent**：直接在這個資料夾開工，它會讀 `AGENTS.md` 照流程做。
+- **會執行指令的程式代理工具**：直接在這個資料夾開工，它會讀 `AGENTS.md` 照流程做。
 - **只能聊天的模型（Grok 網頁版、ChatGPT、Gemini）**：把 `PROMPT.md` 裡那段貼進去 + 附上你的流程，它會回一份 `spec.json`，你再跑下面的指令。
+
+## 配色與版面
+
+1.1.0 支援一般、黑白灰與單一色調深淺，三種配色皆可搭配淺色或深色底。單一色調預設使用深藍，也可選擇[預設色](docs/spec.md#theme-and-palette)或自訂色碼。
+檢核面板、計數器與紀錄可各自開關。[截圖規格與重建指令](docs/screenshots/README.md)
+
+| 配色 | 完整版 | 精簡版 |
+|---|---|---|
+| 一般 | [完整版](docs/screenshots/ai-workflow-color-full.png) | [精簡版](docs/screenshots/ai-workflow-color-minimal.png) |
+| 黑白灰 | [完整版](docs/screenshots/ai-workflow-mono-full.png) | [精簡版](docs/screenshots/ai-workflow-mono-minimal.png) |
+| 單一色調深淺 | [完整版（深藍）](docs/screenshots/ai-workflow-tonal-full.png)、[完整版（墨綠）](docs/screenshots/ai-workflow-tonal-green-full.png) | [精簡版](docs/screenshots/ai-workflow-tonal-minimal.png) |
 
 ## 一次性安裝
 
@@ -42,7 +53,7 @@ PowerPoint 循環播放：點影片 →「播放」索引標籤 → 勾「循環
 
 | 路徑 | 用途 |
 |---|---|
-| `AGENTS.md` | 給 AI agent 的標準作業流程（Codex 自動讀；`CLAUDE.md` 指向它） |
+| `AGENTS.md` | 給 AI agent 的標準作業流程（相容的程式代理工具會自動讀取；`CLAUDE.md` 指向它） |
 | `PROMPT.md` | 給只能聊天的模型的貼上用提示詞 |
 | `docs/spec.md` | spec 每個欄位的說明 |
 | `docs/design-rules.md` | 視覺文法：學了參考影片什麼、修正了哪些缺點、對主管簡報的說服原則 |
