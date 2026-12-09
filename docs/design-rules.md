@@ -42,6 +42,14 @@ decoration. The engine already implements them; keep them when you change anythi
   the screen and may be wrong for a wider audience — ask, and default to leaving them out.
 - **Pace**: total loop 18–28 s; the longest dwell is the real bottleneck; rework visits are faster.
 
+## 配色與區塊
+
+建置前先確認使用者偏好的色調，以及檢核面板、計數器與紀錄各自是否顯示。單一色調深淺需要指定基準色。
+黑白灰與單一色調深淺皆以線寬、虛實、明度與圖例辨識角色。透過 `layout.show` 關閉整個右欄時，
+可將欄寬分配給流程卡片。設定 `show.log: false` 後，流程會垂直置中，並在空間足夠時增加卡片高度。
+未指定時採一般配色，並預設顯示三個區塊。空間不足時，自動適配會先隱藏未指定的 `show.log`，
+再處理未指定的 `show.panel` 和 `show.counters`，最後才縮窄卡片或縮放。舊欄位指定的可見性也會保留。
+
 ## Fitting into a deck
 
 - Use the deck's own background (`tools/deck_bg.py`) and set `canvas.safe` to clear the logo and

@@ -1,6 +1,6 @@
 # AGENTS.md — FlowMotion
 
-Instructions for any coding agent (Codex, Claude Code, Grok, Gemini CLI, Cursor, Aider…) asked to
+Instructions for any coding agent asked to
 make an **animated process / workflow diagram** ("動態流程圖") from this toolkit.
 Humans: see README.md.
 
@@ -28,6 +28,13 @@ examples/              working specs (copy one to start)
 Setup once: `pip install -r requirements.txt && python -m playwright install chromium` and have
 `ffmpeg` on PATH (LibreOffice only for `deck_bg.py`).
 
+## 建置前先問使用者兩題
+
+1. 色調想用一般、黑白灰，還是單一色調深淺？選單一色調時，請指定顏色（例如 `#1F3A5F`）。
+2. 右側檢核面板、右側計數器、底部紀錄各要顯示嗎？每項分別回答是或否。
+
+未回答的選項採用預設值。色調為一般（`color`），三個區塊皆顯示。只在 `layout.show` 寫入使用者明確要求關閉的項目（`false`）。明寫 `true` 會停用該區塊的自動隱藏。
+
 ## Procedure (follow in order)
 
 1. **Read** `LESSONS.md`, `docs/design-rules.md`, `docs/spec.md`, and the closest example in `examples/`.
@@ -41,7 +48,7 @@ Setup once: `pip install -r requirements.txt && python -m playwright install chr
 4. **Decide the output** with the user's words: canvas size (16:9 slide 1920×1080, 9:16 phone
    1080×1920, 1:1 1080×1080, 4K 3840×2160 — any size works), theme (`light` to sit inside a
    light deck, `dark` terminal look), where it goes (deck, web page, video file, chat GIF).
-5. **Write the spec** (`examples/<project>/spec.json`). Write a *scenario run* (`route`) that walks
+5. **Write the spec** using the palette and visibility choices above (`examples/<project>/spec.json`). Write a *scenario run* (`route`) that walks
    every station in order and exercises at least one loop: catching a problem is the most
    persuasive beat. Label invented scenarios as illustrative on screen (e.g. `facts: "示意 run · …"`,
    counters title "本次 run · 示意"). Never present made-up numbers as measured results.
@@ -52,7 +59,7 @@ Setup once: `pip install -r requirements.txt && python -m playwright install chr
    ```
    Fix every `[overflow]`, `[overlap]`, `[bounds]`, `[safe-area]`, `[layout]` issue by editing the
    spec (shorter labels, fewer lines per card, `layout.perRow`, bigger canvas). `note: auto-fit
-   applied` means the engine dropped the log/panels or scaled down to fit — acceptable for small
+   applied` means the engine adjusted visibility (`show.log`, `show.panel`, `show.counters`), narrowed cards, or scaled down to fit — acceptable for small
    canvases, otherwise simplify. If you can read images, open the sheet and look at it.
 7. **Render:** `python tools/render.py out/page.html --mp4 out/flow.mp4 --poster out/poster.png`
    (`--gif` for chat apps, `--webm` for web).

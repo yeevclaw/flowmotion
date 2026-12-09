@@ -83,7 +83,7 @@ body:hover #ctl{opacity:1}
 <div id="host"></div>
 <div id="ctl"><button id="pp" aria-label="Play or pause">❚❚</button><input id="sc" type="range" min="0" max="1000" value="0" aria-label="Scrub"><span id="tc"></span></div>
 <script>/*!
- * FlowMotion engine v1.0 — data-driven animated process diagrams.
+ * FlowMotion engine v1.1.0 — data-driven animated process diagrams.
  * One spec (JSON) in → one deterministic render(t) out. No dependencies.
  *   const fm = FlowMotion.create(spec, hostElement);
  *   fm.render(seconds); fm.duration; fm.size; fm.qa();
@@ -137,6 +137,66 @@ const ROLES = {
   }
 };
 
+function luminance(hex) {
+  const rgb = hex.slice(1).match(/../g).map(channel => {
+    const value = parseInt(channel, 16) / 255;
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+}
+
+function paletteFor(theme, dark) {
+  if (theme.palette !== 'mono' && theme.palette !== 'tonal') return null;
+
+  // Derive the hue and saturation from the supplied swatch in HSL.
+  const raw = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(theme.hue) ? theme.hue.slice(1) : '000000';
+  const hex = raw.length === 3 ? raw.replace(/./g, '$&$&') : raw;
+  const [r, g, b] = hex.match(/../g).map(x => parseInt(x, 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const delta = max - min;
+  const hue = !delta ? 0 : max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  const saturation = theme.palette === 'mono' || !delta ? 0 : Math.min(.64, delta / (1 - Math.abs(max + min - 1)));
+  function shade(lightness, tint = 1) {
+    const chroma = saturation * tint * Math.min(lightness, 1 - lightness);
+    return '#' + [0, 8, 4].map(offset => {
+      const k = (offset + 2 * hue + 12) % 12;
+      const channel = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(channel * 255).toString(16).padStart(2, '0');
+    }).join('');
+  }
+  const tone = (light, night, tint) => shade(dark ? night : light, tint);
+  const tokens = {
+    bg: tone(.94, .075, .45), card: tone(.985, .095, .4), panel: tone(.97, .12, .45),
+    pill: tone(.985, .135, .45), labelBg: tone(.96, .11, .45), stripIdle: tone(.88, .18),
+    bar: tone(.9, .15, .45), line: tone(.85, .23), line2: tone(.65, .38), wire: tone(.48, .52),
+    ink: tone(.10, .97, .4), dim: tone(.20, .87, .5), faint: tone(.25, .82, .5),
+    run: tone(.20, .84), todo: tone(.22, .83), ok: tone(.32, .72), bad: tone(.06, .99),
+    badge: shade(.22), tokInk: dark ? '#000000' : '#FFFFFF',
+    shadow: dark ? 'none' : `0 6px 18px ${rgba(shade(.12), .10)}`,
+    titleGlow: rgba(tone(.99, .27), .45)
+  };
+  // Space accents by contrast ratio and keep the weakest accent readable on both surfaces.
+  const surface = .05 + (dark
+    ? Math.max(luminance(tokens.card), luminance(tokens.panel))
+    : Math.min(luminance(tokens.card), luminance(tokens.panel)));
+  const strongest = .05 + luminance(shade(dark ? .99 : .08));
+  const weakest = dark ? surface * 4.5 : surface / 4.5;
+  function role(index, count) {
+    const step = index / Math.max(1, count - 1);
+    const target = strongest * (weakest / strongest) ** step;
+    let low = 0, high = 1;
+    for (let i = 0; i < 12; i++) {
+      const middle = (low + high) / 2;
+      if (.05 + luminance(shade(middle)) < target) low = middle;
+      else high = middle;
+    }
+    const color = shade(dark ? high : low);
+    const head = tone(.95 - step * .13, .14 + step * .11, .55);
+    return { color, head, headInk: tokens.ink, tagInk: tokens.ink, fill: color };
+  }
+  return { tokens, role, chrome: [tone(.26, .79), tone(.21, .84), tone(.18, .89)] };
+}
+
 /* ------------------------------------------------------------ geometry */
 function poly(pts) { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, L: cum[cum.length - 1] }; }
 function at(pl, u) {
@@ -154,21 +214,32 @@ function rounded(pts, r = 12) {
 }
 
 /* ================================================================ create */
-function build(spec, host) {
+function build(spec, host, visibility, expand = false, extraHeight = 0) {
   const warnings = [];
   const themeName = (spec.theme && spec.theme.base) || 'light';
-  const TH = Object.assign({}, THEMES[themeName] || THEMES.light, spec.theme || {});
+  const paletteName = spec.theme?.palette || 'color';
+  const mono = paletteName === 'mono';
+  const palette = paletteFor(spec.theme || {}, themeName === 'dark');
+  const TH = Object.assign({}, THEMES[themeName] || THEMES.light, palette?.tokens, spec.theme);
+  const roleKeys = [...new Set([...Object.keys(ROLES.light), ...Object.keys(spec.roles || {})])];
   const RL = {};
   const baseRoles = ROLES[themeName] || ROLES.light;
-  Object.keys(baseRoles).forEach(k => RL[k] = Object.assign({}, baseRoles[k]));
-  Object.entries(spec.roles || {}).forEach(([k, v]) => RL[k] = Object.assign({}, RL[k] || baseRoles.human, v));
+  roleKeys.forEach((key, index) => {
+    const override = spec.roles?.[key];
+    RL[key] = Object.assign({}, baseRoles[key] || baseRoles.human, palette?.role(index, roleKeys.length), override);
+    if (palette && override?.color != null && override.fill == null) RL[key].fill = override.color;
+  });
+  const roleStroke = key => {
+    const index = Math.max(0, roleKeys.indexOf(key));
+    return { width: 2 + Math.floor((index % 4) / 2), style: index % 2 ? 'dashed' : 'solid' };
+  };
   const roleOf = k => RL[k] || RL.human;
   const kinds = Object.assign({
     review: { color: roleOf('human').color, label: 'Review 不通過' },
     bug: { color: TH.bad, label: '有 bug 退回' }
   }, spec.loopKinds || {});
   const colorKey = k => (RL[k] && RL[k].color) || (kinds[k] && kinds[k].color) || TH[k] || k;
-  const markup = s => esc(s).replace(/\[\[([\w-]+):(.+?)\]\]/g, (m, k, t) => `<span style="color:${colorKey(k)}">${t}</span>`);
+  const markup = (s, emphasizeBug = false) => esc(s).replace(/\[\[([\w-]+):(.+?)\]\]/g, (m, k, t) => `<span style="color:${colorKey(k)}${palette && emphasizeBug && k === 'bug' ? ';text-decoration:underline' : ''}">${t}</span>`);
 
   /* canvas: virtual units — the shorter side is always 1080 */
   const cw = (spec.canvas && spec.canvas.width) || 1920, ch = (spec.canvas && spec.canvas.height) || 1080;
@@ -180,11 +251,15 @@ function build(spec, host) {
 
   /* stage */
   const stage = el('div', 'fm-stage', null, host);
+  if (mono) stage.style.filter = 'grayscale(1)';
   stage.style.width = VW + 'px'; stage.style.height = VH + 'px';
   const vars = { bg: TH.bg, card: TH.card, ink: TH.ink, dim: TH.dim, faint: TH.faint, line: TH.line, line2: TH.line2, panel: TH.panel, pill: TH.pill, labelBg: TH.labelBg, stripIdle: TH.stripIdle, shadow: TH.shadow, bar: TH.bar, badge: TH.badge, tokInk: TH.tokInk,
     mono: TH.font || '"JetBrains Mono","SF Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono","Noto Sans Mono CJK TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans CJK HK",monospace' };
   Object.entries(vars).forEach(([k, v]) => stage.style.setProperty('--' + k, v));
-  if (TH.bgImage) stage.style.backgroundImage = `url(${TH.bgImage})`;
+  if (TH.bgImage) {
+    stage.style.backgroundImage = `url(${TH.bgImage})`;
+    if (paletteName === 'tonal') stage.style.backgroundBlendMode = 'luminosity';
+  }
   if (TH.grid) el('div', 'fm-grid', null, stage);
   const content = el('div', 'fm-content', null, stage);
   const body = el('div', 'fm-content', null, content);
@@ -193,7 +268,8 @@ function build(spec, host) {
 
   let chromeText = null, top0 = safe.top;
   if (spec.chrome) {
-    const c = el('div', 'fm-chrome', '<div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div><span></span>', stage);
+    const lights = (palette?.chrome || ['#FF5F57', '#FEBC2E', '#28C840']).map(color => `<i style="background:${color}"></i>`).join('');
+    const c = el('div', 'fm-chrome', `<div class="lights">${lights}</div><span></span>`, stage);
     stage.insertBefore(c, content); chromeText = c.querySelector('span'); top0 += 40;
   }
 
@@ -205,14 +281,15 @@ function build(spec, host) {
 
   /* header */
   const chunks = String(spec.title || '').split(/(?<=[，、。；：！？!?]|,(?![^\[]*\]\]))/);
-  const title = el('div', 'fm-abs fm-title', chunks.map(c => `<span style="display:inline-block">${markup(c)}</span>`).join(''), content);
+  const title = el('div', 'fm-abs fm-title', chunks.map(c => `<span style="display:inline-block">${markup(c, true)}</span>`).join(''), content);
   title.style.fontSize = L.titleSize + 'px';
   const legend = el('div', 'fm-abs fm-legend', null, content);
   const legItems = el('div', 'items', null, legend);
   const usedRoles = [...new Set(stations.map(s => s.role || 'human'))];
-  usedRoles.forEach(k => { const r = roleOf(k); legItems.insertAdjacentHTML('beforeend', `<span><i class="sw" style="background:${r.head === 'transparent' || r.head === '#FFFFFF' ? 'transparent' : r.head};border-color:${r.head === '#FFFFFF' ? TH.line2 : r.color}"></i>${esc(r.legend || (r.label + ' 階段'))}</span>`); });
+  usedRoles.forEach(k => { const r = roleOf(k); legItems.insertAdjacentHTML('beforeend', `<span><i class="sw" style="background:${r.head === 'transparent' || r.head === '#FFFFFF' ? 'transparent' : r.head};border-color:${r.head === '#FFFFFF' ? TH.line2 : r.color}${palette ? `;border-width:${roleStroke(k).width}px;border-style:${roleStroke(k).style}` : ''}"></i>${esc(r.legend || (r.label + ' 階段'))}</span>`); });
+  const dottedLoop = kind => Boolean(palette && kind === 'bug');
   const usedKinds = [...new Set((spec.loops || []).map(l => l.kind || 'review'))];
-  usedKinds.forEach(k => legItems.insertAdjacentHTML('beforeend', `<span><i class="ln" style="border-color:${kinds[k].color}"></i>${esc(kinds[k].label)}</span>`));
+  usedKinds.forEach(k => legItems.insertAdjacentHTML('beforeend', `<span><i class="ln" style="border-color:${kinds[k].color}${dottedLoop(k) ? ';border-top-style:dotted' : ''}"></i>${esc(kinds[k].label)}</span>`));
   const strip = el('div', 'fm-strip', `<span class="lab">${esc(spec.progressLabel || '進度')}</span>`, legend);
   const stripCells = stations.map(() => el('i', 'c', null, strip));
   const meta = el('div', 'fm-abs fm-meta', null, content);
@@ -240,20 +317,24 @@ function build(spec, host) {
   legend.style.visibility = '';
 
   /* flow area */
-  const panelsOn = L.panels !== false && (spec.panel || spec.counters);
-  const sideBySide = landscape && panelsOn;
+  const panelOn = visibility.panel && spec.panel;
+  const countersOn = visibility.counters && spec.counters;
+  const sideBySide = landscape && (panelOn || countersOn);
   const PW = L.panelWidth || clamp(VW * 0.2, 340, 460);
   const flowL = innerL, flowR = sideBySide ? innerR - PW - 48 : innerR, FW = flowR - flowL;
   const n = stations.length;
   let perRow = L.perRow;
   if (!perRow) {
-    perRow = Math.max(1, Math.min(n, Math.floor((FW + L.gap) / (L.minCardWidth + L.gap))));
+    // Allocate the reclaimed column width to the cards before adding columns.
+    const rowWidth = landscape && visibility.reclaim && !sideBySide && (spec.panel || spec.counters)
+      ? Math.max(L.minCardWidth, FW - PW - 48) : FW;
+    perRow = Math.max(1, Math.min(n, Math.floor((rowWidth + L.gap) / (L.minCardWidth + L.gap))));
     const rows = Math.ceil(n / perRow); perRow = Math.ceil(n / rows);
   }
   const rowsIdx = []; stations.forEach((s, i) => { const r = Math.floor(i / perRow); (rowsIdx[r] = rowsIdx[r] || []).push(i); s.row = r; s.col = i % perRow; });
   const nRows = rowsIdx.length;
   const gap = perRow > 1 ? Math.min(L.gap, (FW - L.minCardWidth * perRow) / (perRow - 1)) : 0;
-  const CW = perRow > 1 ? (FW - gap * (perRow - 1)) / perRow : Math.min(FW, 520);
+  const CW = perRow > 1 ? (FW - gap * (perRow - 1)) / perRow : Math.min(FW, landscape && visibility.reclaim && !sideBySide && (spec.panel || spec.counters) ? 640 : 520);
   const compact = CW < 340, tiny = CW < 300;
   if (CW < 220) warnings.push(`cards are only ${Math.round(CW)}px wide — use fewer stations per row, a wider canvas or layout.perRow`);
 
@@ -290,7 +371,7 @@ function build(spec, host) {
   });
   let CH = 0;
   stations.forEach(s => { s.el.style.height = 'auto'; const bh = s.el.querySelector('.body').offsetHeight; CH = Math.max(CH, 86 + bh + 16 + 34); });
-  CH = Math.max(CH, 186);
+  CH = Math.max(CH, 186) + extraHeight;
 
   /* loops → lanes */
   const lastRow = nRows - 1;
@@ -354,8 +435,10 @@ function build(spec, host) {
   sv += '</defs>';
   Object.keys(P).forEach((k, i) => {
     PL[k] = poly(P[k]); const loop = k[0] === 'L', base = loop ? wireColor(k) : TH.wire;
-    sv += `<path id="fmw${i}" d="${rounded(P[k])}" fill="none" stroke="${base}" stroke-opacity="${loop ? .6 : 1}" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#${markerCols[base]})"/>`;
-    sv += `<path id="fmh${i}" d="${rounded(P[k])}" fill="none" stroke="${wireColor(k)}" stroke-width="3.5" stroke-linecap="round" opacity="0"/>`;
+    const stroke = palette && !loop ? roleStroke(ECOL[k]) : null;
+    const dotted = loop && dottedLoop(ECOL[k]);
+    sv += `<path id="fmw${i}" d="${rounded(P[k])}" fill="none" stroke="${base}" stroke-opacity="${loop ? .6 : 1}" stroke-width="${stroke?.width ?? 2.5}" stroke-dasharray="${stroke?.style === 'solid' ? 'none' : dotted ? '2 5' : '7 6'}" marker-end="url(#${markerCols[base]})"/>`;
+    sv += `<path id="fmh${i}" d="${rounded(P[k])}" fill="none" stroke="${wireColor(k)}" stroke-width="${dotted ? 4.5 : 3.5}" stroke-linecap="round" opacity="0"/>`;
     PL[k].i = i;
   });
   svg.innerHTML = sv;
@@ -377,7 +460,7 @@ function build(spec, host) {
     return p;
   }
   let gate = null, sum = null, counterEls = [];
-  if (panelsOn && spec.panel) {
+  if (panelOn) {
     gate = buildPanel(spec.panel); const rows = el('div', 'rows', null, gate);
     gateRows = (spec.panel.rows || []).map(r => {
       const s = byId[r.station]; if (!s) warnings.push(`panel row: unknown station ${r.station}`);
@@ -387,20 +470,28 @@ function build(spec, host) {
     if (spec.panel.footer) el('div', 'fm-kv', `<span style="color:var(--dim)">${markup(spec.panel.footer[0])}</span><span style="color:var(--dim)">${markup(spec.panel.footer[1] || '')}</span>`, gate).style.marginTop = '4px';
     panels.push(gate);
   }
-  if (panelsOn && spec.counters) {
+  if (countersOn) {
     sum = buildPanel({ title: spec.countersTitle || '本次 run · 示意' }); sum.style.paddingTop = '8px';
     counterEls = spec.counters.map(c => { const e = el('div', 'fm-kv', `<span style="color:var(--dim)">${markup(c.label)}</span><b style="color:${c.color ? colorKey(c.color) : TH.ink}">0</b>`, sum); return { c, b: e.querySelector('b') }; });
     panels.push(sum);
   }
-  const logEl = L.log ? el('div', 'fm-abs fm-log', `<div class="h">─ ${esc(spec.logTitle || 'SESSION LOG')} ──────────────</div><div class="box"></div>`, body) : null;
+  const logEl = visibility.log ? el('div', 'fm-abs fm-log', `<div class="h">─ ${esc(spec.logTitle || 'SESSION LOG')} ──────────────</div><div class="box"></div>`, body) : null;
   const bottomLimit = VH - safe.bottom - M * 0.5;
   let logRows = 0;
   if (sideBySide) {
     const px = innerR - PW;
-    if (gate) { gate.style.left = px + 'px'; gate.style.top = rowTop[0] + 'px'; gate.style.width = PW + 'px'; const nat = gate.scrollHeight; gate.style.height = Math.max(nat + 12, rowTop[lastRow] + CH - rowTop[0]) + 'px'; }
+    if (gate) {
+      gate.style.left = px + 'px'; gate.style.top = rowTop[0] + 'px'; gate.style.width = PW + 'px';
+      const naturalHeight = gate.scrollHeight + 12;
+      gate.style.height = (expand && sum ? naturalHeight : Math.max(naturalHeight, rowTop[lastRow] + CH - rowTop[0])) + 'px';
+    }
     const gb = gate ? gate.offsetTop + gate.offsetHeight : rowTop[0] - 20;
     const logTop = Math.max(flowBottom + 18, 0);
-    if (sum) { sum.style.left = px + 'px'; sum.style.width = PW + 'px'; const t = Math.max(gb + 20, logTop); sum.style.top = t + 'px'; sum.style.height = (sum.scrollHeight + 10) + 'px'; }
+    if (sum) {
+      sum.style.left = px + 'px'; sum.style.width = PW + 'px';
+      sum.style.top = (expand || (!gate && spec.panel) ? gb + 20 : Math.max(gb + 20, logTop)) + 'px';
+      sum.style.height = (sum.scrollHeight + 10) + 'px';
+    }
     if (logEl) { logEl.style.left = flowL + 'px'; logEl.style.top = logTop + 'px'; logEl.style.width = FW + 'px'; const h = bottomLimit - logTop; logRows = Math.floor((h - 34) / 28); logEl.style.height = (34 + Math.max(0, logRows) * 28) + 'px'; }
   } else {
     let py = flowBottom + 18;
@@ -415,17 +506,30 @@ function build(spec, host) {
     panels.forEach(p => p.style.height = (pw2 < innerR - innerL ? Math.max(...panels.map(q => q.scrollHeight + 12)) : p.scrollHeight + 12) + 'px');
     if (logEl) { logEl.style.left = innerL + 'px'; logEl.style.top = py + 'px'; logEl.style.width = (innerR - innerL) + 'px'; const h = bottomLimit - py; logRows = Math.floor((h - 34) / 28); logEl.style.height = (34 + Math.max(0, logRows) * 28) + 'px'; }
   }
+  const logNeedsSpace = Boolean(logEl && logRows < 3 && spec.layout?.show?.log === true);
+  if (logNeedsSpace) {
+    logRows = 3;
+    logEl.style.height = (34 + logRows * 28) + 'px';
+  }
   const LOGN = (spec.route || []).filter(v => v.log).length + (spec.route || []).reduce((n, v) => n + ((v.logs || []).length), 0) + (spec.finale && spec.finale.log ? 1 : 0);
   if (logEl && logRows > Math.max(LOGN, 3)) { logRows = Math.max(LOGN, 3); logEl.style.height = (34 + logRows * 28) + 'px'; }
-  if (logEl && logRows < 3) { logEl.style.display = 'none'; logRows = 0; if (L.log === true && !spec.layout?.log) {} }
+  if (logEl && logRows < 3) { logEl.style.display = 'none'; logRows = 0; }
   const contentBottom = Math.max(flowBottom, ...panels.map(p => p.offsetTop + p.offsetHeight));
   const usedBottom = Math.max(contentBottom, logEl && logEl.style.display !== 'none' ? logEl.offsetTop + logEl.offsetHeight : 0);
-  const bodyTop = Math.min(...stations.map(s => s.y)) - padLane(lanes.above[0]);
   const free = (VH - safe.bottom - M * 0.5) - usedBottom;
-  if (free > 40 && L.center !== false) body.style.transform = `translateY(${Math.round(free * 0.4)}px)`;
+  if (L.center !== false && (expand ? free > 0 : free > 40)) {
+    body.style.transform = `translateY(${Math.round(free * (expand ? .5 : .4))}px)`;
+  }
+  const growBy = expand ? Math.max(0, Math.min(96, Math.floor(free / nRows * .6))) : 0;
+  const fitBottom = logNeedsSpace ? usedBottom + M * .5 : contentBottom;
   let fitScale = 1;
-  if (L.fitScale && contentBottom > VH - safe.bottom) { fitScale = Math.max(0.6, (VH - safe.bottom - 8) / contentBottom); content.style.transformOrigin = `${VW / 2}px 0`; content.style.transform = `scale(${fitScale})`; }
-  if (contentBottom * fitScale > VH - safe.bottom + 1) warnings.push(`content is ${Math.round(contentBottom - (VH - safe.bottom))}px taller than the canvas — fewer lines per card, layout.perRow, or a taller canvas`);
+  if (L.fitScale && fitBottom > VH - safe.bottom) {
+    fitScale = Math.max(0.6, (VH - safe.bottom - 8) / fitBottom);
+    content.style.transformOrigin = `${VW / 2}px 0`;
+    content.style.transform = `scale(${fitScale})`;
+  }
+  const overflow = fitBottom * fitScale > VH - safe.bottom + 1;
+  if (overflow) warnings.push(`content is ${Math.round(fitBottom - (VH - safe.bottom))}px taller than the canvas — fewer lines per card, layout.perRow, or a taller canvas`);
 
   /* ------------------------------------------------------------- route */
   const RT = [], LOG = [], CHP = [];
@@ -471,7 +575,7 @@ function build(spec, host) {
   function fillChip(c, p, col) {
     const f = c.querySelector('.f'), t = c.querySelector('.t');
     f.style.width = (p * 100) + '%'; f.style.background = rgba(col, themeName === 'dark' ? .30 : .18);
-    c.style.borderColor = p > 0 ? col : TH.line2; t.style.color = p > 0 ? (themeName === 'dark' ? TH.ink : col) : TH.dim; t.style.fontWeight = p > 0 ? 700 : 400;
+    c.style.borderColor = p > 0 ? col : TH.line2; t.style.color = p > 0 ? (themeName === 'dark' || palette ? TH.ink : col) : TH.dim; t.style.fontWeight = p > 0 ? 700 : 400;
   }
 
   /* ------------------------------------------------------------ render */
@@ -496,8 +600,13 @@ function build(spec, host) {
       else if (done[i]) { bc = rgba(oc, .6); dash = 'solid'; }
       if (!isAct && z.st === 'idle' && !ended) op = TH.idleOpacity;
       if (ended) { const k = clamp((t - TEND - 0.12 * i) / 0.4); bc = oc; dash = 'solid'; sh = `0 0 0 ${3 * k}px ${rgba(oc, .14 * k)}${TH.shadow === 'none' ? '' : ', ' + TH.shadow}`; }
+      if (palette) {
+        const stroke = roleStroke(s.role || 'human');
+        e.style.borderWidth = (stroke.width + (isAct ? 1 : 0)) + 'px';
+        if (z.st !== 'fail') dash = stroke.style;
+      }
       e.style.borderColor = bc; e.style.borderStyle = dash; e.style.opacity = op; e.style.boxShadow = sh;
-      if (themeName === 'dark') e.style.background = isAct ? rgba(oc, .08) : TH.card;
+      if (themeName === 'dark' && !palette) e.style.background = isAct ? rgba(oc, .08) : TH.card;
       s.pb.style.width = (z.st === 'idle' ? 0 : z.st === 'run' ? z.p * 100 : 100) + '%';
       s.pb.style.background = z.st === 'fail' ? TH.bad : r.fill; s.pb.style.opacity = z.st === 'run' ? 1 : .5;
       const pad = compact ? '' : ' ';
@@ -596,28 +705,65 @@ function build(spec, host) {
   }
 
   render(0);
-  return { render, duration: DUR, size: { width: cw, height: ch, vw: VW, vh: VH, scale }, qa, stage, warnings, overflow: contentBottom * fitScale > VH - safe.bottom + 1, fitScale, layout: L };
+  return { render, growBy, duration: DUR, size: { width: cw, height: ch, vw: VW, vh: VH, scale }, qa, stage, warnings, overflow, fitScale, layout: L };
 }
 
 /* Try the spec's layout first; if it does not fit, progressively drop the log, the panels, narrow the cards, then scale. */
 function create(spec, host) {
   const user = spec.layout || {};
+  const show = user.show || {};
+  const legacy = !Object.keys(show).length;
+  const requested = {
+    panel: show.panel ?? ('panels' in user ? user.panels !== false : undefined),
+    counters: show.counters ?? ('panels' in user ? user.panels !== false : undefined),
+    log: show.log ?? (user.log === undefined ? undefined : Boolean(user.log))
+  };
+  const defaults = Object.fromEntries(Object.entries(requested).map(([key, value]) => [key, value ?? true]));
   const tries = [{}];
-  if (user.autoFit !== false) tries.push({ log: false }, { log: false, panels: false }, { log: false, panels: false, minCardWidth: 220 }, { log: false, panels: false, minCardWidth: 220, fitScale: true });
+  if (user.autoFit !== false) {
+    const hidden = legacy
+      ? Object.fromEntries(['log', 'panels'].filter(key => !(key in user)).map(key => [key, false]))
+      : Object.fromEntries(Object.keys(requested).filter(key => requested[key] == null).map(key => [key, false]));
+    const withoutLog = 'log' in hidden ? { log: false } : {};
+    const narrower = 'minCardWidth' in user ? {} : { minCardWidth: 220 };
+    const scale = 'fitScale' in user ? {} : { fitScale: true };
+    tries.push(withoutLog, hidden, { ...hidden, ...narrower }, { ...hidden, ...narrower, ...scale });
+  }
+  const expand = show.log === false;
+  const reclaim = !defaults.panel && !defaults.counters && (show.panel === false || show.counters === false);
   let res = null;
-  for (let i = 0; i < tries.length; i++) {
-    const over = {}; Object.entries(tries[i]).forEach(([k, v]) => { if (!(k in user)) over[k] = v; });
-    const s2 = Object.assign({}, spec, { layout: Object.assign({}, user, over) });
+  for (const attempt of tries) {
+    const visibility = {
+      panel: attempt.panels ?? attempt.panel ?? defaults.panel,
+      counters: attempt.panels ?? attempt.counters ?? defaults.counters,
+      log: attempt.log ?? defaults.log,
+      reclaim
+    };
     if (res) res.stage.remove();
-    res = build(s2, host);
-    res.autoFit = Object.keys(over).length ? over : null;
-    if (!res.overflow) break;
+    const layout = legacy ? { ...user, ...attempt } : { ...user };
+    if ('minCardWidth' in attempt) layout.minCardWidth = attempt.minCardWidth;
+    if ('fitScale' in attempt) layout.fitScale = attempt.fitScale;
+    const fitted = { ...spec, layout };
+    res = build(fitted, host, visibility, expand);
+    if (!res.overflow) {
+      if (res.growBy > 0) {
+        const grown = build(fitted, host, visibility, expand, res.growBy);
+        if (grown.overflow) grown.stage.remove();
+        else {
+          res.stage.remove();
+          res = grown;
+        }
+      }
+      res.autoFit = Object.keys(attempt).length ? attempt : null;
+      break;
+    }
+    res.autoFit = Object.keys(attempt).length ? attempt : null;
   }
   if (res.autoFit) res.warnings.unshift('note: auto-fit applied ' + JSON.stringify(res.autoFit));
   return res;
 }
 
-global.FlowMotion = { create, THEMES, ROLES, version: '1.0.0' };
+global.FlowMotion = { create, THEMES, ROLES, version: '1.1.0' };
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script id="fm-spec" type="application/json">{"name": "AI Workflow 團隊公版流程", "canvas": {"width": 1920, "height": 1080, "safe": {"bottom": 96}}, "theme": {"base": "light", "bgImage": "data:image/jpeg;base64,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"}, "title": "AI 負責產出，[[human:人負責把關]]，[[bug:問題一定回流]]。", "facts": "示意 run · 8 站 · 4 個 AI skills · 4 道人工關卡 · 3 條退回路徑", "roles": {"ai": {"label": "AI", "legend": "AI 階段"}, "human": {"label": "人工", "legend": "人工階段"}, "input": {"label": "INPUT", "legend": "輸入"}}, "stations": [{"id": "req", "name": "需求來源", "role": "input", "lines": ["dim:BA 提供的文件"]}, {"id": "spec", "name": "Spec-writer", "role": "ai", "logName": "spec-writer", "lines": ["chip:SDD skill"]}, {"id": "review", "name": "Spec-reviewer", "role": "human", "tag": "人工 · 審閱重點", "logName": "spec-reviewer", "failText": "Review 不通過", "lines": ["check:技術可行性", "check:需求覆蓋完整"]}, {"id": "ui", "name": "前端畫面設計", "role": "human", "lines": ["text:切版"]}, {"id": "impl", "name": "Implement", "role": "ai", "logName": "implement", "lines": [["text:Code skill", "chip:FE", "chip:BE"], "check:Unit test 機制"]}, {"id": "cr", "name": "Code review", "role": "ai", "logName": "code review", "lines": ["chip:Code review skill", "chip:CR report skill|NEW"]}, {"id": "test", "name": "Testing", "role": "human", "tag": "人工 · 自動化 TBD", "logName": "testing", "failText": "有 bug", "lines": ["check:手動測試", "todo:E2E 自動化 · 後續規劃"]}, {"id": "ship", "name": "Ship", "role": "human", "tag": "人工 · 環境部署", "logName": "ship", "lines": ["check:CI/CD 部署", "check:Git flow"]}], "loops": [{"from": "review", "to": "spec", "kind": "review", "label": "Review 不通過 → 退回修正"}, {"from": "cr", "to": "impl", "kind": "review", "label": "Review 不通過"}, {"from": "test", "to": "impl", "kind": "bug", "label": "有 bug → 退回修正"}], "route": [{"at": "req", "dur": 0.8, "out": "BA-001.docx", "chapter": "① 需求進件", "log": "BA 提供需求文件 BA-001", "status": "✓ 收件"}, {"at": "spec", "dur": 2.0, "out": "spec v1", "chapter": "② AI 產出 Spec", "log": "SDD skill 依 BA 文件產出 spec v1", "status": "✓ 產出"}, {"at": "review", "dur": 2.0, "result": "fail", "out": "退回", "failCheck": 1, "chapter": "③ 人工審閱 Spec", "log": "技術可行性 ✓ · 需求覆蓋不完整"}, {"at": "spec", "dur": 1.2, "out": "spec v2", "carry": "補需求覆蓋", "log": "補齊需求覆蓋 → spec v2", "status": "✓ 產出"}, {"at": "review", "dur": 1.3, "out": "Spec 定版", "log": "技術可行性 ✓ · 需求覆蓋完整 ✓", "status": "✓ 通過"}, {"at": "ui", "dur": 1.5, "out": "UI 切版", "carry": "Spec ✓", "chapter": "④ 前端畫面設計", "log": "依 Spec 完成切版"}, {"at": "impl", "dur": 2.6, "out": "code + UT", "carry": "Spec + UI", "chapter": "⑤ AI 實作 FE / BE", "logs": [{"at": 0.5, "msg": "Code skill · FE / BE 並行產出"}], "log": "Unit test 機制執行", "status": "✓ pass"}, {"at": "cr", "dur": 1.7, "out": "CR-report.md", "chapter": "⑥ AI Code review", "log": "Code review skill ✓ · CR report skill → CR-report.md", "status": "✓ 通過"}, {"at": "test", "dur": 1.7, "result": "fail", "out": "bug #1", "carry": "待測版本", "chapter": "⑦ 人工測試", "log": "手動測試發現 bug #1"}, {"at": "impl", "dur": 1.2, "out": "fix #1", "carry": "bug #1", "chapter": "⑤ 回到 Implement 修正", "chapterColor": "bug", "log": "Code skill 修正 bug #1 · Unit test 重跑", "status": "✓ pass"}, {"at": "cr", "dur": 1.0, "out": "CR-report v2", "log": "重新審查 → CR-report v2", "status": "✓ 通過"}, {"at": "test", "dur": 1.2, "out": "測試通過", "carry": "待測版本", "log": "回歸測試通過", "status": "✓ pass"}, {"at": "ship", "dur": 1.5, "out": "已上線", "carry": "release", "chapter": "⑧ 上線部署", "log": "CI/CD 部署 · Git flow 合併", "status": "✓ 上線"}], "finale": {"chapter": "✓ 全流程完成", "log": "全流程完成 · 2 個問題在上線前被攔下並退回"}, "panel": {"title": "人工把關 · on call", "color": "human", "subtitle": "AI 產出，人在關鍵點簽核", "rows": [{"station": "review", "title": "Spec 審閱", "note": "技術可行性 · 需求覆蓋完整"}, {"station": "ui", "title": "前端切版", "note": "依 Spec 切版"}, {"station": "test", "title": "手動測試", "note": "E2E 自動化規劃中"}, {"station": "ship", "title": "上線部署", "note": "CI/CD · Git flow"}], "footer": ["退回路徑", "Spec · Code · Test"]}, "countersTitle": "本次 run · 示意", "counters": [{"label": "站點完成", "type": "stationsDone"}, {"label": "AI 作業（skills）", "type": "visits", "roles": ["ai"], "color": "ai"}, {"label": "人工簽核", "type": "visits", "roles": ["human"], "color": "human"}, {"label": "問題被攔下並退回", "type": "fails", "color": "bug"}], "timing": {"speed": 0.7, "hold": 3.6}}</script>

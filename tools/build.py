@@ -8,17 +8,47 @@ usage: python tools/build.py SPEC.json [-o OUT.html] [--size 1080x1920] [--theme
 - --size overrides spec.canvas (any aspect ratio: 1920x1080, 1080x1920, 1080x1080, 3840x2160 ...).
 - --bg sets spec.theme.bgImage from an image file (e.g. the slide background made by deck_bg.py).
 """
-import argparse, base64, json, mimetypes, sys
+import argparse, base64, json, mimetypes, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
 
 REQUIRED = ["title", "stations", "route"]
+PALETTES = ("color", "mono", "tonal")
 
 
 def validate(spec):
+    if not isinstance(spec, dict):
+        return ["spec must be an object"]
     errs = [f"missing '{k}'" for k in REQUIRED if k not in spec]
+    theme = spec.get("theme", {})
+    if not isinstance(theme, dict):
+        errs.append("theme must be an object")
+    else:
+        palette = theme.get("palette", "color")
+        if palette not in PALETTES:
+            errs.append("theme.palette must be color, mono, or tonal")
+        if palette == "tonal" or "hue" in theme:
+            hue = theme.get("hue")
+            if not isinstance(hue, str) or not re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", hue):
+                errs.append("theme.hue must be a hex colour (#RGB or #RRGGBB); required for tonal")
+    layout = spec.get("layout", {})
+    if not isinstance(layout, dict):
+        errs.append("layout must be an object")
+    else:
+        for key in ("panels", "log"):
+            if key in layout and not isinstance(layout[key], bool):
+                errs.append(f"layout.{key} must be a boolean")
+        show = layout.get("show", {})
+        if not isinstance(show, dict):
+            errs.append("layout.show must be an object")
+        else:
+            for key, value in show.items():
+                if key not in ("panel", "counters", "log"):
+                    errs.append(f"unknown layout.show key: {key}")
+                elif not isinstance(value, bool):
+                    errs.append(f"layout.show.{key} must be a boolean")
     ids = [s.get("id") for s in spec.get("stations", [])]
     for i, s in enumerate(spec.get("stations", [])):
         for k in ("id", "name"):
