@@ -1,0 +1,48 @@
+{
+  "name": "AI Workflow 團隊公版流程",
+  "canvas": {"width": 1920, "height": 1080},
+  "theme": {"base": "light", "palette": "tonal", "hue": "green"},
+  "title": "AI 負責產出，[[human:人負責把關]]，[[bug:問題一定回流]]。",
+  "facts": "示意 run · 8 站 · 4 個 AI skills · 4 道人工關卡 · 3 條退回路徑",
+  "roles": {"ai": {"label": "AI", "legend": "AI 階段"}, "human": {"label": "人工", "legend": "人工階段"}, "input": {"label": "INPUT", "legend": "輸入"}},
+  "stations": [
+    {"id": "req", "name": "需求來源", "role": "input", "lines": ["dim:BA 提供的文件"]},
+    {"id": "spec", "name": "Spec-writer", "role": "ai", "logName": "spec-writer", "lines": ["chip:SDD skill"]},
+    {"id": "review", "name": "Spec-reviewer", "role": "human", "tag": "人工 · 審閱重點", "logName": "spec-reviewer", "failText": "Review 不通過", "lines": ["check:技術可行性", "check:需求覆蓋完整"]},
+    {"id": "ui", "name": "前端畫面設計", "role": "human", "lines": ["text:切版"]},
+    {"id": "impl", "name": "Implement", "role": "ai", "logName": "implement", "lines": [["text:Code skill", "chip:FE", "chip:BE"], "check:Unit test 機制"]},
+    {"id": "cr", "name": "Code review", "role": "ai", "logName": "code review", "lines": ["chip:Code review skill", "chip:CR report skill|NEW"]},
+    {"id": "test", "name": "Testing", "role": "human", "tag": "人工 · 自動化 TBD", "logName": "testing", "failText": "有 bug", "lines": ["check:手動測試", "todo:E2E 自動化 · 後續規劃"]},
+    {"id": "ship", "name": "Ship", "role": "human", "tag": "人工 · 環境部署", "logName": "ship", "lines": ["check:CI/CD 部署", "check:Git flow"]}
+  ],
+  "loops": [
+    {"from": "review", "to": "spec", "kind": "review", "label": "Review 不通過 → 退回修正"},
+    {"from": "cr", "to": "impl", "kind": "review", "label": "Review 不通過"},
+    {"from": "test", "to": "impl", "kind": "bug", "label": "有 bug → 退回修正"}
+  ],
+  "route": [
+    {"at": "req", "dur": 0.8, "out": "BA-001.docx", "chapter": "① 需求進件", "log": "BA 提供需求文件 BA-001", "status": "✓ 收件"},
+    {"at": "spec", "dur": 2.0, "out": "spec v1", "chapter": "② AI 產出 Spec", "log": "SDD skill 依 BA 文件產出 spec v1", "status": "✓ 產出"},
+    {"at": "review", "dur": 2.0, "result": "fail", "out": "退回", "failCheck": 1, "chapter": "③ 人工審閱 Spec", "log": "技術可行性 ✓ · 需求覆蓋不完整"},
+    {"at": "spec", "dur": 1.2, "out": "spec v2", "carry": "補需求覆蓋", "log": "補齊需求覆蓋 → spec v2", "status": "✓ 產出"},
+    {"at": "review", "dur": 1.3, "out": "Spec 定版", "log": "技術可行性 ✓ · 需求覆蓋完整 ✓", "status": "✓ 通過"},
+    {"at": "ui", "dur": 1.5, "out": "UI 切版", "carry": "Spec ✓", "chapter": "④ 前端畫面設計", "log": "依 Spec 完成切版"},
+    {"at": "impl", "dur": 2.6, "out": "code + UT", "carry": "Spec + UI", "chapter": "⑤ AI 實作 FE / BE", "logs": [{"at": 0.5, "msg": "Code skill · FE / BE 並行產出"}], "log": "Unit test 機制執行", "status": "✓ pass"},
+    {"at": "cr", "dur": 1.7, "out": "CR-report.md", "chapter": "⑥ AI Code review", "log": "Code review skill ✓ · CR report skill → CR-report.md", "status": "✓ 通過"},
+    {"at": "test", "dur": 1.7, "result": "fail", "out": "bug #1", "carry": "待測版本", "chapter": "⑦ 人工測試", "log": "手動測試發現 bug #1"},
+    {"at": "impl", "dur": 1.2, "out": "fix #1", "carry": "bug #1", "chapter": "⑤ 回到 Implement 修正", "chapterColor": "bug", "log": "Code skill 修正 bug #1 · Unit test 重跑", "status": "✓ pass"},
+    {"at": "cr", "dur": 1.0, "out": "CR-report v2", "log": "重新審查 → CR-report v2", "status": "✓ 通過"},
+    {"at": "test", "dur": 1.2, "out": "測試通過", "carry": "待測版本", "log": "回歸測試通過", "status": "✓ pass"},
+    {"at": "ship", "dur": 1.5, "out": "已上線", "carry": "release", "chapter": "⑧ 上線部署", "log": "CI/CD 部署 · Git flow 合併", "status": "✓ 上線"}
+  ],
+  "finale": {"chapter": "✓ 全流程完成", "log": "全流程完成 · 2 個問題在上線前被攔下並退回"},
+  "panel": {"title": "人工把關 · on call", "color": "human", "subtitle": "AI 產出，人在關鍵點簽核", "rows": [{"station": "review", "title": "Spec 審閱", "note": "技術可行性 · 需求覆蓋完整"}, {"station": "ui", "title": "前端切版", "note": "依 Spec 切版"}, {"station": "test", "title": "手動測試", "note": "E2E 自動化規劃中"}, {"station": "ship", "title": "上線部署", "note": "CI/CD · Git flow"}], "footer": ["退回路徑", "Spec · Code · Test"]},
+  "countersTitle": "本次 run · 示意",
+  "counters": [
+    {"label": "站點完成", "type": "stationsDone"},
+    {"label": "AI 作業（skills）", "type": "visits", "roles": ["ai"], "color": "ai"},
+    {"label": "人工簽核", "type": "visits", "roles": ["human"], "color": "human"},
+    {"label": "問題被攔下並退回", "type": "fails", "color": "bug"}
+  ],
+  "timing": {"speed": 0.7, "hold": 3.6}
+}

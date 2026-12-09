@@ -10,14 +10,14 @@
 
 ## 配色與版面
 
-1.1.0 支援一般、黑白灰與單一色調深淺，三種配色皆可搭配淺色或深色底。
+1.1.0 支援一般、黑白灰與單一色調深淺，三種配色皆可搭配淺色或深色底。單一色調預設使用深藍，也可選擇[預設色](docs/spec.md#theme-and-palette)或自訂色碼。
 檢核面板、計數器與紀錄可各自開關。[截圖規格與重建指令](docs/screenshots/README.md)
 
 | 配色 | 完整版 | 精簡版 |
 |---|---|---|
 | 一般 | [完整版](docs/screenshots/ai-workflow-color-full.png) | [精簡版](docs/screenshots/ai-workflow-color-minimal.png) |
 | 黑白灰 | [完整版](docs/screenshots/ai-workflow-mono-full.png) | [精簡版](docs/screenshots/ai-workflow-mono-minimal.png) |
-| 單一色調深淺 | [完整版](docs/screenshots/ai-workflow-tonal-full.png) | [精簡版](docs/screenshots/ai-workflow-tonal-minimal.png) |
+| 單一色調深淺 | [完整版（深藍）](docs/screenshots/ai-workflow-tonal-full.png)、[完整版（墨綠）](docs/screenshots/ai-workflow-tonal-green-full.png) | [精簡版](docs/screenshots/ai-workflow-tonal-minimal.png) |
 
 ## 一次性安裝
 

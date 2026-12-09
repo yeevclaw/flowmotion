@@ -53,6 +53,27 @@ const ROLES = {
   }
 };
 
+// Keep this table in JSON syntax so the Python tools can read the same presets.
+const HUE_PRESETS = {
+  "navy": {"label": "深藍", "hex": "#1F3A5F"},
+  "green": {"label": "墨綠", "hex": "#2E6B4F"},
+  "wine": {"label": "酒紅", "hex": "#8B1E3F"},
+  "slate": {"label": "石板灰藍", "hex": "#4A5A6A"},
+  "amber": {"label": "琥珀", "hex": "#A0612A"},
+  "purple": {"label": "紫", "hex": "#5B4B9A"}
+};
+
+function resolveHue(value) {
+  if (typeof value === 'string') {
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})(?![\s\S])/i.test(value)) return value;
+    const preset = Object.entries(HUE_PRESETS).find(([name, { label }]) =>
+      name === value.toLowerCase() || label === value);
+    if (preset) return preset[1].hex;
+  }
+  const presets = Object.entries(HUE_PRESETS).map(([name, { label }]) => `${name}（${label}）`);
+  throw new Error(`theme.hue must be a hex colour (#RGB or #RRGGBB) or a preset: ${presets.join(', ')}`);
+}
+
 function luminance(hex) {
   const rgb = hex.slice(1).match(/../g).map(channel => {
     const value = parseInt(channel, 16) / 255;
@@ -65,7 +86,8 @@ function paletteFor(theme, dark) {
   if (theme.palette !== 'mono' && theme.palette !== 'tonal') return null;
 
   // Derive the hue and saturation from the supplied swatch in HSL.
-  const raw = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(theme.hue) ? theme.hue.slice(1) : '000000';
+  const raw = theme.palette === 'mono' ? '000000'
+    : ('hue' in theme ? resolveHue(theme.hue) : HUE_PRESETS.navy.hex).slice(1);
   const hex = raw.length === 3 ? raw.replace(/./g, '$&$&') : raw;
   const [r, g, b] = hex.match(/../g).map(x => parseInt(x, 16) / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b);

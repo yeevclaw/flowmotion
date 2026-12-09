@@ -139,20 +139,33 @@ above the row, loops in the last row run below it, loops across rows use a chann
 |---|---|---|
 | `theme.base` | `light` | `light` or `dark`, available with every palette |
 | `theme.palette` | `color` | `color` (一般), `mono` (黑白灰), or `tonal` (單一色調深淺) |
-| `theme.hue` | | required with `tonal`, in `#RGB` or `#RRGGBB` format |
+| `theme.hue` | `navy`（單一色調） | 預設色英文名稱（不分大小寫）、中文標籤或十六進位色碼（`#RRGGBB`，也接受既有的 `#RGB`）；非單一色調時引擎會忽略 hue，但 `build.py` 和 `check.py` 仍會驗證明寫的 hue |
 | `theme.bgImage` | | background image. Mono converts it to greyscale, and tonal uses its luminosity with the theme tint |
 
 Mono and tonal use shade, solid/dashed strokes, and two line weights to distinguish roles.
 Idle cards fade as in color, and the active card gains 1 px of border width. Review return wires
 are dashed and bug return wires are dotted, with a thicker bug highlight during and after travel.
 Pass, rework, and running text use distinct shades, and title phrases marked `[[bug:…]]` are underlined.
-Tonal derives role shades and surface tints from the hex swatch. Role overrides apply after
+Tonal derives role shades and surface tints from the hue (preset name or hex). Role overrides apply after
 derivation. Mono renders an explicit role colour in its grey equivalent using a stage-wide
 grayscale filter. The performance impact of the filter has yet to be measured.
 Custom theme tokens and role colours may affect contrast.
 
-1. 色調想用一般、黑白灰，還是單一色調深淺？選單一色調時，請指定顏色（例如 `#1F3A5F`）。
+| 名稱 | 中文 | Hex | 適合場合 |
+|---|---|---|---|
+| `navy` | 深藍 | `#1F3A5F` | 金融、正式簡報 |
+| `green` | 墨綠 | `#2E6B4F` | 成長、ESG |
+| `wine` | 酒紅 | `#8B1E3F` | 葡萄酒、精品 |
+| `slate` | 石板灰藍 | `#4A5A6A` | 科技、中性視覺 |
+| `amber` | 琥珀 | `#A0612A` | 溫暖、活力 |
+| `purple` | 紫 | `#5B4B9A` | 創新、新構想 |
+
+### 建置前先問使用者兩題
+
+1. 色調想用一般、黑白灰，還是單一色調深淺？
 2. 右側檢核面板、右側計數器、底部紀錄各要顯示嗎？每項分別回答是或否。
+
+使用者選擇單一色調深淺後，AI 先依內容或場合推薦 2–3 個預設色，每色附一行理由。金融或正式場合可選深藍，成長或 ESG 可選墨綠，創新可選紫，葡萄酒或精品可選酒紅，中性或科技可選石板灰藍，溫暖或活力可選琥珀。若使用者全數婉拒，再請對方提供任意顏色（色碼或文字描述），並轉為 `#RRGGBB`。選了單一色調深淺但未回覆基準色時，預設用深藍 `#1F3A5F`。規格使用 `theme.palette: "tonal"`，並可在 `theme.hue` 填入預設色名稱或色碼。
 
 未回答的選項採用預設值。色調為一般（`color`），三個區塊皆顯示。只在 `layout.show` 寫入使用者明確要求關閉的項目（`false`）。明寫 `true` 會停用該區塊的自動隱藏。
 

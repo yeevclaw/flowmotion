@@ -16,6 +16,11 @@ ENGINE = ROOT / "engine"
 
 REQUIRED = ["title", "stations", "route"]
 PALETTES = ("color", "mono", "tonal")
+HUE_PRESETS = json.JSONDecoder().raw_decode(
+    (ENGINE / "flowmotion.js").read_text(encoding="utf-8").split("const HUE_PRESETS = ", 1)[1]
+)[0]
+HUE_CHOICES = ", ".join(f"{name}（{preset['label']}）" for name, preset in HUE_PRESETS.items())
+HUE_NAMES = set(HUE_PRESETS) | {preset["label"] for preset in HUE_PRESETS.values()}
 
 
 def validate(spec):
@@ -29,10 +34,12 @@ def validate(spec):
         palette = theme.get("palette", "color")
         if palette not in PALETTES:
             errs.append("theme.palette must be color, mono, or tonal")
-        if palette == "tonal" or "hue" in theme:
-            hue = theme.get("hue")
-            if not isinstance(hue, str) or not re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", hue):
-                errs.append("theme.hue must be a hex colour (#RGB or #RRGGBB); required for tonal")
+        if "hue" in theme:
+            hue = theme["hue"]
+            if not isinstance(hue, str) or (
+                hue.lower() not in HUE_NAMES and not re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", hue)
+            ):
+                errs.append("theme.hue must be a hex colour (#RGB or #RRGGBB) or a preset: " + HUE_CHOICES)
     layout = spec.get("layout", {})
     if not isinstance(layout, dict):
         errs.append("layout must be an object")
